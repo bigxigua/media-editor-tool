@@ -307,54 +307,104 @@ class VideoProcessor {
 	// 改变视频播放速度
 	async changeVideoSpeed(inputPath, outputPath, speed) {
 		return new Promise((resolve, reject) => {
-			// 限制速度范围
-			const clampedSpeed = Math.max(0.1, Math.min(3.0, speed));
+			// 限制速度范围，支持更广的范围
+			const clampedSpeed = Math.max(0.1, Math.min(10.0, speed));
 
-			// 对于音频变速，需要处理atempo的限制（0.5-2.0）
-			let audioFilter = '';
+			// 构建音频变速滤镜，处理atempo的限制（0.5-2.0）
+			let audioFilters = [];
+			
 			if (clampedSpeed >= 0.5 && clampedSpeed <= 2.0) {
-				audioFilter = `atempo=${clampedSpeed}`;
+				// 在支持范围内，直接使用
+				audioFilters.push(`atempo=${clampedSpeed}`);
 			} else if (clampedSpeed < 0.5) {
 				// 对于很慢的速度，使用多个atempo串联
-				const factor = Math.ceil(0.5 / clampedSpeed);
-				audioFilter = Array(factor).fill('atempo=0.5').join(',');
+				let remainingSpeed = clampedSpeed;
+				while (remainingSpeed < 0.5) {
+					audioFilters.push('atempo=0.5');
+					remainingSpeed *= 2;
+				}
+				if (remainingSpeed !== 1.0) {
+					audioFilters.push(`atempo=${remainingSpeed}`);
+				}
 			} else {
 				// 对于很快的速度，使用多个atempo串联
-				const factor = Math.ceil(clampedSpeed / 2.0);
-				audioFilter = Array(factor).fill('atempo=2.0').join(',');
+				let remainingSpeed = clampedSpeed;
+				while (remainingSpeed > 2.0) {
+					audioFilters.push('atempo=2.0');
+					remainingSpeed /= 2;
+				}
+				if (remainingSpeed !== 1.0) {
+					audioFilters.push(`atempo=${remainingSpeed}`);
+				}
 			}
+
+			// 构建视频变速滤镜
+			const videoFilter = `setpts=${1 / clampedSpeed}*PTS`;
+			
+			// 构建完整的滤镜链
+			const filterComplex = audioFilters.length > 0 
+				? `[0:v]${videoFilter}[v];[0:a]${audioFilters.join(',')}[a]`
+				: `[0:v]${videoFilter}[v]`;
 
 			const args = [
 				'-i', inputPath,
-				'-filter:v', `setpts=${1 / clampedSpeed}*PTS`,
-				'-filter:a', audioFilter,
+				'-filter_complex', filterComplex,
+				'-map', '[v]'
+			];
+
+			// 如果有音频滤镜，添加音频映射
+			if (audioFilters.length > 0) {
+				args.push('-map', '[a]');
+			} else {
+				// 如果没有音频滤镜，直接复制音频
+				args.push('-c:a', 'copy');
+			}
+
+			// 添加编码参数
+			args.push(
 				'-c:v', 'libx264',
-				'-c:a', 'aac',
 				'-preset', 'medium',
 				'-crf', '23',
+				'-pix_fmt', 'yuv420p',
 				'-movflags', '+faststart',
 				'-y',
 				outputPath
-			];
+			);
 
 			console.log('FFmpeg变速命令:', 'ffmpeg', args.join(' '));
 
 			const ffmpeg = spawn('ffmpeg', args);
 			let errorOutput = '';
+			let progressOutput = '';
 
+			// 监听标准错误输出（FFmpeg的进度信息）
 			ffmpeg.stderr.on('data', (data) => {
-				errorOutput += data.toString();
+				const output = data.toString();
+				errorOutput += output;
+				progressOutput += output;
+
+				// 解析进度信息
+				const durationMatch = output.match(/Duration: (\d{2}):(\d{2}):(\d{2})\.(\d{2})/);
+				const timeMatch = output.match(/time=(\d{2}):(\d{2}):(\d{2})\.(\d{2})/);
+
+				if (durationMatch && timeMatch) {
+					const duration = this.parseTime(durationMatch);
+					const current = this.parseTime(timeMatch);
+					const progress = Math.min((current / duration) * 100, 100);
+					console.log(`变速处理进度: ${progress.toFixed(1)}%`);
+				}
 			});
 
 			ffmpeg.on('close', (code) => {
 				if (code === 0) {
+					// 检查输出文件是否真的存在
 					if (fs.existsSync(outputPath)) {
 						const stats = fs.statSync(outputPath);
 						if (stats.size > 0) {
 							resolve({
 								success: true,
 								outputFile: outputPath,
-								message: `视频变速成功: ${clampedSpeed}倍速`
+								message: `视频变速成功: ${clampedSpeed}倍速 (${clampedSpeed < 1 ? '慢放' : '快放'})`
 							});
 						} else {
 							resolve({
@@ -369,10 +419,13 @@ class VideoProcessor {
 						});
 					}
 				} else {
+					// 提取有用的错误信息
 					const errorLines = errorOutput.split('\n').filter(line =>
 						line.includes('Error') ||
 						line.includes('error') ||
-						line.includes('failed')
+						line.includes('failed') ||
+						line.includes('Invalid') ||
+						line.includes('No such filter')
 					);
 
 					const errorMsg = errorLines.length > 0
@@ -395,20 +448,13 @@ class VideoProcessor {
 		});
 	}
 
-	// 视频循环
-	async loopVideo(inputPath, outputPath, loopToSeconds) {
+	// 获取视频时长
+	async getVideoDuration(inputPath) {
 		return new Promise((resolve, reject) => {
 			const args = [
-				'-stream_loop', '-1',
 				'-i', inputPath,
-				'-t', loopToSeconds.toString(),
-				'-c:v', 'libx264',
-				'-c:a', 'aac',
-				'-preset', 'medium',
-				'-crf', '23',
-				'-movflags', '+faststart',
-				'-y',
-				outputPath
+				'-f', 'null',
+				'-'
 			];
 
 			const ffmpeg = spawn('ffmpeg', args);
@@ -419,25 +465,205 @@ class VideoProcessor {
 			});
 
 			ffmpeg.on('close', (code) => {
-				if (code === 0) {
-					resolve({
-						success: true,
-						outputFile: outputPath
-					});
+				// 从错误输出中提取时长信息
+				const durationMatch = errorOutput.match(/Duration: (\d{2}):(\d{2}):(\d{2})\.(\d{2})/);
+				if (durationMatch) {
+					const hours = parseInt(durationMatch[1]);
+					const minutes = parseInt(durationMatch[2]);
+					const seconds = parseInt(durationMatch[3]);
+					const milliseconds = parseInt(durationMatch[4]);
+					const totalSeconds = hours * 3600 + minutes * 60 + seconds + milliseconds / 100;
+					resolve(totalSeconds);
 				} else {
-					resolve({
-						success: false,
-						error: `视频循环失败: ${errorOutput}`
-					});
+					reject(new Error('无法获取视频时长'));
 				}
 			});
 
 			ffmpeg.on('error', (error) => {
+				reject(new Error(`启动FFmpeg失败: ${error.message}`));
+			});
+		});
+	}
+
+	// 视频循环
+	async loopVideo(inputPath, outputPath, loopToSeconds) {
+		return new Promise(async (resolve, reject) => {
+			try {
+				// 首先获取输入视频的时长
+				const inputDuration = await this.getVideoDuration(inputPath);
+				console.log(`输入视频时长: ${inputDuration}秒, 目标时长: ${loopToSeconds}秒`);
+
+				// 如果输入视频时长大于等于目标时长，直接复制文件
+				if (inputDuration >= loopToSeconds) {
+					console.log('输入视频时长已满足要求，直接复制文件');
+					
+					// 使用FFmpeg截取到指定时长
+					const args = [
+						'-i', inputPath,
+						'-t', loopToSeconds.toString(),
+						'-c', 'copy', // 直接复制，不重新编码
+						'-y',
+						outputPath
+					];
+
+					const ffmpeg = spawn('ffmpeg', args);
+					let errorOutput = '';
+
+					ffmpeg.stderr.on('data', (data) => {
+						errorOutput += data.toString();
+					});
+
+					ffmpeg.on('close', (code) => {
+						if (code === 0) {
+							if (fs.existsSync(outputPath)) {
+								const stats = fs.statSync(outputPath);
+								if (stats.size > 0) {
+									resolve({
+										success: true,
+										outputFile: outputPath,
+										message: `视频截取成功: 从${inputDuration.toFixed(1)}秒截取到${loopToSeconds}秒`
+									});
+								} else {
+									resolve({
+										success: false,
+										error: '输出文件为空'
+									});
+								}
+							} else {
+								resolve({
+									success: false,
+									error: '输出文件未生成'
+								});
+							}
+						} else {
+							const errorLines = errorOutput.split('\n').filter(line =>
+								line.includes('Error') ||
+								line.includes('error') ||
+								line.includes('failed')
+							);
+
+							const errorMsg = errorLines.length > 0
+								? errorLines.join('; ')
+								: `FFmpeg处理失败，退出码: ${code}`;
+
+							resolve({
+								success: false,
+								error: `视频截取失败: ${errorMsg}`
+							});
+						}
+					});
+
+					ffmpeg.on('error', (error) => {
+						resolve({
+							success: false,
+							error: `启动FFmpeg失败: ${error.message}`
+						});
+					});
+
+					return;
+				}
+
+				// 需要循环播放
+				console.log('需要循环播放视频');
+				
+				// 计算需要循环的次数
+				const loopCount = Math.ceil(loopToSeconds / inputDuration);
+				console.log(`需要循环 ${loopCount} 次`);
+
+				const args = [
+					'-stream_loop', '-1', // 无限循环
+					'-i', inputPath,
+					'-t', loopToSeconds.toString(), // 限制输出时长
+					'-c:v', 'libx264',
+					'-c:a', 'aac',
+					'-preset', 'medium',
+					'-crf', '23',
+					'-pix_fmt', 'yuv420p',
+					'-movflags', '+faststart',
+					'-y',
+					outputPath
+				];
+
+				console.log('FFmpeg循环命令:', 'ffmpeg', args.join(' '));
+
+				const ffmpeg = spawn('ffmpeg', args);
+				let errorOutput = '';
+				let progressOutput = '';
+
+				// 监听标准错误输出（FFmpeg的进度信息）
+				ffmpeg.stderr.on('data', (data) => {
+					const output = data.toString();
+					errorOutput += output;
+					progressOutput += output;
+
+					// 解析进度信息
+					const durationMatch = output.match(/Duration: (\d{2}):(\d{2}):(\d{2})\.(\d{2})/);
+					const timeMatch = output.match(/time=(\d{2}):(\d{2}):(\d{2})\.(\d{2})/);
+
+					if (durationMatch && timeMatch) {
+						const duration = this.parseTime(durationMatch);
+						const current = this.parseTime(timeMatch);
+						const progress = Math.min((current / duration) * 100, 100);
+						console.log(`循环处理进度: ${progress.toFixed(1)}%`);
+					}
+				});
+
+				ffmpeg.on('close', (code) => {
+					if (code === 0) {
+						// 检查输出文件是否真的存在
+						if (fs.existsSync(outputPath)) {
+							const stats = fs.statSync(outputPath);
+							if (stats.size > 0) {
+								resolve({
+									success: true,
+									outputFile: outputPath,
+									message: `视频循环成功: 从${inputDuration.toFixed(1)}秒循环到${loopToSeconds}秒 (循环${loopCount}次)`
+								});
+							} else {
+								resolve({
+									success: false,
+									error: '输出文件为空'
+								});
+							}
+						} else {
+							resolve({
+								success: false,
+								error: '输出文件未生成'
+							});
+						}
+					} else {
+						// 提取有用的错误信息
+						const errorLines = errorOutput.split('\n').filter(line =>
+							line.includes('Error') ||
+							line.includes('error') ||
+							line.includes('failed') ||
+							line.includes('Invalid')
+						);
+
+						const errorMsg = errorLines.length > 0
+							? errorLines.join('; ')
+							: `FFmpeg处理失败，退出码: ${code}`;
+
+						resolve({
+							success: false,
+							error: `视频循环失败: ${errorMsg}`
+						});
+					}
+				});
+
+				ffmpeg.on('error', (error) => {
+					resolve({
+						success: false,
+						error: `启动FFmpeg失败: ${error.message}`
+					});
+				});
+
+			} catch (error) {
 				resolve({
 					success: false,
-					error: `启动FFmpeg失败: ${error.message}`
+					error: `视频循环处理失败: ${error.message}`
 				});
-			});
+			}
 		});
 	}
 
