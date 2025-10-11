@@ -42,6 +42,55 @@ class VideoProcessor {
 		});
 	}
 
+	// 获取文件夹中的视频文件
+	async getVideoFiles(folderPath) {
+		return new Promise((resolve, reject) => {
+			fs.readdir(folderPath, (err, files) => {
+				if (err) {
+					reject(err);
+					return;
+				}
+				
+				const videoFiles = files.filter(file => {
+					const ext = path.extname(file).toLowerCase();
+					return this.supportedFormats.includes(ext);
+				});
+				
+				resolve(videoFiles);
+			});
+		});
+	}
+
+	// 处理单个视频文件
+	async processVideoFile(inputPath, outputPath, processType, settings) {
+		try {
+			switch (processType) {
+				case 'videoCropping':
+					return await this.trimVideo(inputPath, outputPath, settings.trimSeconds || 0);
+					
+				case 'videoSizeBitrate':
+					return await this.resizeVideo(inputPath, outputPath, settings);
+					
+				case 'videoSpeed':
+					return await this.changeVideoSpeed(inputPath, outputPath, settings.speed || 1.0);
+					
+				case 'videoLoop':
+					return await this.loopVideo(inputPath, outputPath, settings.loopToSeconds || 20);
+					
+				case 'videoSplit':
+					return await this.splitVideo(inputPath, outputPath, settings);
+					
+				default:
+					throw new Error(`不支持的处理类型: ${processType}`);
+			}
+		} catch (error) {
+			return {
+				success: false,
+				error: error.message
+			};
+		}
+	}
+
 	// 裁剪视频
 	async trimVideo(inputPath, outputPath, trimSeconds, onProgress) {
 		return new Promise((resolve, reject) => {
@@ -93,6 +142,203 @@ class VideoProcessor {
 		const milliseconds = parseInt(timeMatch[4]);
 
 		return hours * 3600 + minutes * 60 + seconds + milliseconds / 100;
+	}
+
+	// 调整视频尺寸和码率
+	async resizeVideo(inputPath, outputPath, settings) {
+		return new Promise((resolve, reject) => {
+			const args = [
+				'-i', inputPath,
+				'-vf', `scale=${settings.width}:${settings.height}`,
+				'-c:v', 'libx264',
+				'-b:v', `${settings.videoBitrate}k`,
+				'-preset', 'medium',
+				'-crf', '23'
+			];
+
+			// 添加音频码率设置
+			if (settings.audioBitrate) {
+				args.push('-c:a', 'aac', '-b:a', `${settings.audioBitrate}k`);
+			} else {
+				args.push('-c:a', 'copy');
+			}
+
+			args.push('-movflags', '+faststart', '-y', outputPath);
+
+			const ffmpeg = spawn('ffmpeg', args);
+			let errorOutput = '';
+
+			ffmpeg.stderr.on('data', (data) => {
+				errorOutput += data.toString();
+			});
+
+			ffmpeg.on('close', (code) => {
+				if (code === 0) {
+					resolve({
+						success: true,
+						outputFile: outputPath
+					});
+				} else {
+					resolve({
+						success: false,
+						error: `视频尺寸调整失败: ${errorOutput}`
+					});
+				}
+			});
+
+			ffmpeg.on('error', (error) => {
+				resolve({
+					success: false,
+					error: `启动FFmpeg失败: ${error.message}`
+				});
+			});
+		});
+	}
+
+	// 改变视频播放速度
+	async changeVideoSpeed(inputPath, outputPath, speed) {
+		return new Promise((resolve, reject) => {
+			const args = [
+				'-i', inputPath,
+				'-filter:v', `setpts=${1/speed}*PTS`,
+				'-filter:a', `atempo=${speed}`,
+				'-c:v', 'libx264',
+				'-c:a', 'aac',
+				'-preset', 'medium',
+				'-crf', '23',
+				'-movflags', '+faststart',
+				'-y',
+				outputPath
+			];
+
+			const ffmpeg = spawn('ffmpeg', args);
+			let errorOutput = '';
+
+			ffmpeg.stderr.on('data', (data) => {
+				errorOutput += data.toString();
+			});
+
+			ffmpeg.on('close', (code) => {
+				if (code === 0) {
+					resolve({
+						success: true,
+						outputFile: outputPath
+					});
+				} else {
+					resolve({
+						success: false,
+						error: `视频变速失败: ${errorOutput}`
+					});
+				}
+			});
+
+			ffmpeg.on('error', (error) => {
+				resolve({
+					success: false,
+					error: `启动FFmpeg失败: ${error.message}`
+				});
+			});
+		});
+	}
+
+	// 视频循环
+	async loopVideo(inputPath, outputPath, loopToSeconds) {
+		return new Promise((resolve, reject) => {
+			const args = [
+				'-stream_loop', '-1',
+				'-i', inputPath,
+				'-t', loopToSeconds.toString(),
+				'-c:v', 'libx264',
+				'-c:a', 'aac',
+				'-preset', 'medium',
+				'-crf', '23',
+				'-movflags', '+faststart',
+				'-y',
+				outputPath
+			];
+
+			const ffmpeg = spawn('ffmpeg', args);
+			let errorOutput = '';
+
+			ffmpeg.stderr.on('data', (data) => {
+				errorOutput += data.toString();
+			});
+
+			ffmpeg.on('close', (code) => {
+				if (code === 0) {
+					resolve({
+						success: true,
+						outputFile: outputPath
+					});
+				} else {
+					resolve({
+						success: false,
+						error: `视频循环失败: ${errorOutput}`
+					});
+				}
+			});
+
+			ffmpeg.on('error', (error) => {
+				resolve({
+					success: false,
+					error: `启动FFmpeg失败: ${error.message}`
+				});
+			});
+		});
+	}
+
+	// 视频分割
+	async splitVideo(inputPath, outputPath, settings) {
+		return new Promise((resolve, reject) => {
+			let args = ['-i', inputPath];
+
+			if (settings.splitType === 'quantity') {
+				// 按数量分割
+				const segmentCount = parseInt(settings.segmentValue) || 2;
+				args.push('-f', 'segment', '-segment_time', '0', '-segment_list', 'split_list.txt');
+			} else {
+				// 按时长分割
+				const segmentDuration = parseInt(settings.segmentValue) || 30;
+				args.push('-f', 'segment', '-segment_time', segmentDuration.toString());
+			}
+
+			args.push('-c:v', 'libx264', '-c:a', 'aac', '-preset', 'medium', '-crf', '23', '-y');
+
+			// 生成输出文件名模式
+			const ext = path.extname(outputPath);
+			const name = path.basename(outputPath, ext);
+			const dir = path.dirname(outputPath);
+			const outputPattern = path.join(dir, `${name}_%03d${ext}`);
+			args.push(outputPattern);
+
+			const ffmpeg = spawn('ffmpeg', args);
+			let errorOutput = '';
+
+			ffmpeg.stderr.on('data', (data) => {
+				errorOutput += data.toString();
+			});
+
+			ffmpeg.on('close', (code) => {
+				if (code === 0) {
+					resolve({
+						success: true,
+						outputFile: outputPath // 返回第一个分割文件
+					});
+				} else {
+					resolve({
+						success: false,
+						error: `视频分割失败: ${errorOutput}`
+					});
+				}
+			});
+
+			ffmpeg.on('error', (error) => {
+				resolve({
+					success: false,
+					error: `启动FFmpeg失败: ${error.message}`
+				});
+			});
+		});
 	}
 
 	// 批量处理视频
@@ -310,4 +556,25 @@ ipcMain.handle('select-directory', async () => {
 		return result.filePaths[0];
 	}
 	return null;
+});
+
+ipcMain.handle('get-video-files', async (event, folderPath) => {
+	try {
+		return await videoProcessor.getVideoFiles(folderPath);
+	} catch (error) {
+		console.error('获取视频文件失败:', error);
+		return [];
+	}
+});
+
+ipcMain.handle('process-video-file', async (event, inputPath, outputPath, processType, settings) => {
+	try {
+		return await videoProcessor.processVideoFile(inputPath, outputPath, processType, settings);
+	} catch (error) {
+		console.error('处理视频文件失败:', error);
+		return {
+			success: false,
+			error: error.message
+		};
+	}
 });

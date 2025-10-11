@@ -12,6 +12,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // 选择文件夹
   selectDirectory: () => ipcRenderer.invoke('select-directory'),
   
+  // 获取文件夹中的视频文件
+  getVideoFiles: (folderPath) => ipcRenderer.invoke('get-video-files', folderPath),
+  
+  // 处理单个视频文件
+  processVideoFile: (inputPath, outputPath, processType, settings) => 
+    ipcRenderer.invoke('process-video-file', inputPath, outputPath, processType, settings),
+  
   // 监听视频处理进度
   onVideoProcessingProgress: (callback) => {
     ipcRenderer.on('video-processing-progress', (event, progress) => callback(progress));

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import WorkflowStep from './WorkflowStep';
 
-const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingComplete }) => {
+const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingComplete, logMethods }) => {
     const [workflowSteps, setWorkflowSteps] = useState([
         { type: '', settings: {} }
     ]);
@@ -10,6 +10,133 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
     const [outputFolder, setOutputFolder] = useState('');
     const [isProcessing, setIsProcessing] = useState(false);
     const [ffmpegAvailable, setFFmpegAvailable] = useState(null);
+
+    // 安全的日志调用方法
+    const safeAddLog = (message, type = 'info') => {
+        if (logMethods && logMethods.addLog) {
+            logMethods.addLog(message, type);
+        } else {
+            console.log(`[日志] ${type.toUpperCase()}: ${message}`);
+        }
+    };
+
+    // 处理单个视频文件
+    const processVideoFile = async (fileName, inputFolder, outputFolder, workflowSteps) => {
+        try {
+            let currentInputFile = `${inputFolder}/${fileName}`;
+            let currentOutputFile = `${outputFolder}/${fileName}`;
+            
+            // 按工作流步骤处理视频
+            for (let stepIndex = 0; stepIndex < workflowSteps.length; stepIndex++) {
+                const step = workflowSteps[stepIndex];
+                
+                if (!step.type) {
+                    continue; // 跳过未配置的步骤
+                }
+                
+                // 如果不是第一步，使用上一步的输出作为当前输入
+                if (stepIndex > 0) {
+                    currentInputFile = currentOutputFile;
+                }
+                
+                // 根据步骤类型处理视频
+                const stepResult = await processVideoStep(currentInputFile, currentOutputFile, step, stepIndex);
+                
+                if (!stepResult.success) {
+                    return {
+                        success: false,
+                        error: `步骤 ${stepIndex + 1} 处理失败: ${stepResult.error}`
+                    };
+                }
+                
+                // 更新输出文件路径（为下一步准备）
+                currentOutputFile = stepResult.outputFile;
+            }
+            
+            return {
+                success: true,
+                outputFile: currentOutputFile
+            };
+            
+        } catch (error) {
+            return {
+                success: false,
+                error: error.message
+            };
+        }
+    };
+
+    // 处理单个工作流步骤
+    const processVideoStep = async (inputFile, outputFile, step, stepIndex) => {
+        try {
+            let processSettings = {};
+            
+            // 根据步骤类型构建处理参数
+            switch (step.type) {
+                case 'videoCropping':
+                    processSettings = {
+                        trimSeconds: parseInt(step.settings.deleteBefore) || 0,
+                        trimEndSeconds: parseInt(step.settings.deleteAfter) || 0
+                    };
+                    break;
+                    
+                case 'videoSizeBitrate':
+                    processSettings = {
+                        width: parseInt(step.settings.customWidth) || 1080,
+                        height: parseInt(step.settings.customHeight) || 1920,
+                        videoBitrate: parseInt(step.settings.videoBitrate) || 1500,
+                        audioBitrate: step.settings.audioBitrateEnabled ? 
+                            parseInt(step.settings.audioBitrate) || 128 : null
+                    };
+                    break;
+                    
+                case 'videoSpeed':
+                    processSettings = {
+                        speed: parseFloat(step.settings.multiplier) || 1.0
+                    };
+                    break;
+                    
+                case 'videoLoop':
+                    processSettings = {
+                        loopToSeconds: parseInt(step.settings.loopToSeconds) || 20
+                    };
+                    break;
+                    
+                case 'videoSplit':
+                    processSettings = {
+                        splitType: step.settings.splitType || 'quantity',
+                        segmentValue: step.settings.segmentValue || ''
+                    };
+                    break;
+                    
+                default:
+                    return {
+                        success: false,
+                        error: `未知的处理类型: ${step.type}`
+                    };
+            }
+            
+            // 调用Electron API处理视频
+            const result = await window.electronAPI.processVideoFile(
+                inputFile,
+                outputFile,
+                step.type,
+                processSettings
+            );
+            
+            return {
+                success: result.success,
+                error: result.error,
+                outputFile: result.outputFile || outputFile
+            };
+            
+        } catch (error) {
+            return {
+                success: false,
+                error: error.message
+            };
+        }
+    };
 
     // 检查FFmpeg可用性
     useEffect(() => {
@@ -95,7 +222,9 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
     // 开始处理
     const handleStartProcessing = async () => {
         if (!ffmpegAvailable) {
-            alert('FFmpeg未安装或不可用，请先安装FFmpeg');
+            const errorMsg = 'FFmpeg未安装或不可用，请先安装FFmpeg';
+            alert(errorMsg);
+            safeAddLog(errorMsg, 'error');
             return;
         }
 
@@ -108,7 +237,28 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
             onProcessingStart();
         }
 
+        // 添加开始处理日志
+        safeAddLog(`开始处理工作流，共 ${workflowSteps.length} 个步骤`, 'info');
+        safeAddLog(`输入文件夹: ${inputFolder}`, 'info');
+        safeAddLog(`输出文件夹: ${outputFolder}`, 'info');
+
         try {
+            // 读取输入文件夹下的实际视频文件
+            safeAddLog('正在扫描输入文件夹...', 'info');
+            
+            // 获取文件夹中的视频文件
+            const videoFiles = await window.electronAPI.getVideoFiles(inputFolder);
+            
+            if (!videoFiles || videoFiles.length === 0) {
+                const errorMsg = '输入文件夹中没有找到视频文件';
+                safeAddLog(errorMsg, 'warning');
+                alert(errorMsg);
+                return;
+            }
+            
+            const totalFiles = videoFiles.length;
+            safeAddLog(`找到 ${totalFiles} 个视频文件`, 'info');
+            
             // 设置进度监听器
             window.electronAPI.onVideoProcessingProgress((progress) => {
                 if (onProcessingProgress) {
@@ -117,34 +267,67 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
             });
 
             window.electronAPI.onVideoFileComplete((data) => {
-                console.log(`文件 ${data.file} 处理${data.success ? '成功' : '失败'}: ${data.error || ''}`);
+                const logMsg = `文件 ${data.file} 处理${data.success ? '成功' : '失败'}: ${data.error || ''}`;
+                console.log(logMsg);
+                safeAddLog(logMsg, data.success ? 'success' : 'error');
             });
 
-            // 这里需要根据工作流步骤来处理视频
-            // 目前先使用第一个步骤的设置作为示例
-            const firstStep = workflowSteps[0];
-            let processSettings = {};
-
-            if (firstStep.type === 'videoCropping') {
-                processSettings = {
-                    trimSeconds: parseInt(firstStep.settings.deleteBefore) || 0
+            // 处理每个视频文件
+            const results = [];
+            for (let i = 0; i < videoFiles.length; i++) {
+                const fileName = videoFiles[i];
+                
+                // 更新进度
+                const progress = {
+                    overallProgress: ((i + 1) / totalFiles) * 100,
+                    currentFile: fileName,
+                    processedCount: i + 1,
+                    totalCount: totalFiles
                 };
+                
+                if (onProcessingProgress) {
+                    onProcessingProgress(progress);
+                }
+                
+                safeAddLog(`正在处理: ${fileName} (${i + 1}/${totalFiles})`, 'info');
+                
+                try {
+                    // 根据工作流步骤处理视频
+                    const processResult = await processVideoFile(fileName, inputFolder, outputFolder, workflowSteps);
+                    results.push({
+                        file: fileName,
+                        success: processResult.success,
+                        error: processResult.error
+                    });
+                    
+                    if (processResult.success) {
+                        safeAddLog(`✅ ${fileName} 处理成功`, 'success');
+                    } else {
+                        safeAddLog(`❌ ${fileName} 处理失败: ${processResult.error}`, 'error');
+                    }
+                } catch (error) {
+                    const errorMsg = `处理文件 ${fileName} 时发生错误: ${error.message}`;
+                    safeAddLog(errorMsg, 'error');
+                    results.push({
+                        file: fileName,
+                        success: false,
+                        error: error.message
+                    });
+                }
             }
-
-            const results = await window.electronAPI.processVideos(
-                inputFolder,
-                outputFolder,
-                processSettings
-            );
 
             if (onProcessingComplete) {
                 onProcessingComplete(results);
             }
 
-            alert(`处理完成！成功处理 ${results.filter(r => r.success).length}/${results.length} 个文件`);
+            const successCount = results.filter(r => r.success).length;
+            const message = `处理完成！成功处理 ${successCount}/${results.length} 个文件`;
+            alert(message);
 
         } catch (error) {
-            alert(`处理失败: ${error.message}`);
+            const errorMsg = `处理失败: ${error.message}`;
+            alert(errorMsg);
+            safeAddLog(errorMsg, 'error');
         } finally {
             setIsProcessing(false);
             // 清理监听器
