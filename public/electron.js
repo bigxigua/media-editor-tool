@@ -1,5 +1,7 @@
-const { app, BrowserWindow, Menu, dialog } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain } = require('electron');
 const path = require('path');
+const { spawn } = require('child_process');
+const fs = require('fs');
 
 // 检测是否为开发环境
 const isDev = process.env.NODE_ENV === 'development' ||
@@ -9,7 +11,6 @@ const isDev = process.env.NODE_ENV === 'development' ||
 // 错误处理
 process.on('uncaughtException', (error) => {
 	console.error('未捕获的异常:', error);
-
 	if (!isDev) {
 		dialog.showErrorBox(
 			'应用启动错误',
@@ -22,6 +23,155 @@ process.on('unhandledRejection', (reason, promise) => {
 	console.error('未处理的Promise拒绝:', reason);
 });
 
+// 视频处理功能
+class VideoProcessor {
+	constructor() {
+		this.supportedFormats = ['.mp4', '.avi', '.mov', '.mkv', '.flv', '.wmv', '.webm'];
+	}
+
+	// 检查FFmpeg是否可用
+	async checkFFmpegAvailable() {
+		return new Promise((resolve) => {
+			const ffmpeg = spawn('ffmpeg', ['-version']);
+			ffmpeg.on('error', () => {
+				resolve(false);
+			});
+			ffmpeg.on('close', (code) => {
+				resolve(code === 0);
+			});
+		});
+	}
+
+	// 裁剪视频
+	async trimVideo(inputPath, outputPath, trimSeconds, onProgress) {
+		return new Promise((resolve, reject) => {
+			const args = [
+				'-i', inputPath,
+				'-ss', trimSeconds.toString(),
+				'-c:v', 'libx264',
+				'-preset', 'medium',
+				'-crf', '23',
+				'-c:a', 'aac',
+				'-b:a', '128k',
+				'-movflags', '+faststart',
+				'-y',
+				outputPath
+			];
+			const ffmpeg = spawn('ffmpeg', args);
+			let errorOutput = '';
+			ffmpeg.stderr.on('data', (data) => {
+				const output = data.toString();
+				errorOutput += output;
+				// 解析进度信息
+				const durationMatch = output.match(/Duration: (\d{2}):(\d{2}):(\d{2})\.(\d{2})/);
+				const timeMatch = output.match(/time=(\d{2}):(\d{2}):(\d{2})\.(\d{2})/);
+				if (durationMatch && timeMatch && onProgress) {
+					const duration = this.parseTime(durationMatch);
+					const current = this.parseTime(timeMatch);
+					const progress = Math.min((current / duration) * 100, 100);
+					onProgress(progress);
+				}
+			});
+			ffmpeg.on('close', (code) => {
+				if (code === 0) {
+					resolve(outputPath);
+				} else {
+					reject(new Error(`视频处理失败: ${errorOutput}`));
+				}
+			});
+			ffmpeg.on('error', (error) => {
+				reject(new Error(`启动FFmpeg失败: ${error.message}`));
+			});
+		});
+	}
+
+	// 解析时间格式
+	parseTime(timeMatch) {
+		const hours = parseInt(timeMatch[1]);
+		const minutes = parseInt(timeMatch[2]);
+		const seconds = parseInt(timeMatch[3]);
+		const milliseconds = parseInt(timeMatch[4]);
+
+		return hours * 3600 + minutes * 60 + seconds + milliseconds / 100;
+	}
+
+	// 批量处理视频
+	async processVideos(inputDir, outputDir, settings, onProgress, onFileComplete) {
+		try {
+			if (!fs.existsSync(outputDir)) {
+				fs.mkdirSync(outputDir, { recursive: true });
+			}
+
+			const files = fs.readdirSync(inputDir);
+			const videoFiles = files.filter(file => {
+				const ext = path.extname(file).toLowerCase();
+				return this.supportedFormats.includes(ext);
+			});
+
+			if (videoFiles.length === 0) {
+				throw new Error('未找到支持的视频文件');
+			}
+
+			const results = [];
+			let completed = 0;
+
+			for (const file of videoFiles) {
+				try {
+					const inputPath = path.join(inputDir, file);
+					const ext = path.extname(file);
+					const name = path.basename(file, ext);
+					const outputFile = `${name}_trimmed${ext}`;
+					const outputPath = path.join(outputDir, outputFile);
+
+					if (fs.existsSync(outputPath)) {
+						fs.unlinkSync(outputPath);
+					}
+
+					await this.trimVideo(inputPath, outputPath, settings.trimSeconds, (progress) => {
+						if (onProgress) {
+							onProgress({
+								currentFile: file,
+								fileProgress: progress,
+								overallProgress: (completed + progress / 100) / videoFiles.length * 100
+							});
+						}
+					});
+
+					results.push({
+						input: file,
+						output: outputFile,
+						success: true
+					});
+
+					if (onFileComplete) {
+						onFileComplete(file, true);
+					}
+
+				} catch (error) {
+					results.push({
+						input: file,
+						output: null,
+						success: false,
+						error: error.message
+					});
+
+					if (onFileComplete) {
+						onFileComplete(file, false, error.message);
+					}
+				}
+
+				completed++;
+			}
+
+			return results;
+
+		} catch (error) {
+			throw new Error(`批量处理失败: ${error.message}`);
+		}
+	}
+}
+
+const videoProcessor = new VideoProcessor();
 let mainWindow;
 
 function createWindow() {
@@ -32,9 +182,10 @@ function createWindow() {
 		minWidth: 800,
 		minHeight: 600,
 		webPreferences: {
-			nodeIntegration: true,
-			contextIsolation: false,
-			enableRemoteModule: true
+			nodeIntegration: false,
+			contextIsolation: true,
+			enableRemoteModule: false,
+			preload: path.join(__dirname, 'preload.js')
 		},
 		icon: path.join(__dirname, 'icon.png'), // 可选：应用图标
 		titleBarStyle: 'default',
@@ -125,3 +276,38 @@ const template = [
 
 const menu = Menu.buildFromTemplate(template);
 Menu.setApplicationMenu(menu);
+
+// IPC通信处理
+ipcMain.handle('check-ffmpeg', async () => {
+	return await videoProcessor.checkFFmpegAvailable();
+});
+
+ipcMain.handle('process-videos', async (event, inputDir, outputDir, settings) => {
+	return new Promise((resolve, reject) => {
+		videoProcessor.processVideos(
+			inputDir,
+			outputDir,
+			settings,
+			(progress) => {
+				// 发送进度更新到渲染进程
+				mainWindow.webContents.send('video-processing-progress', progress);
+			},
+			(file, success, error) => {
+				// 发送文件完成状态到渲染进程
+				mainWindow.webContents.send('video-file-complete', { file, success, error });
+			}
+		).then(resolve).catch(reject);
+	});
+});
+
+ipcMain.handle('select-directory', async () => {
+	const result = await dialog.showOpenDialog(mainWindow, {
+		properties: ['openDirectory'],
+		title: '选择文件夹'
+	});
+
+	if (!result.canceled && result.filePaths.length > 0) {
+		return result.filePaths[0];
+	}
+	return null;
+});

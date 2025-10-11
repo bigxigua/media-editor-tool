@@ -8,6 +8,8 @@ import ActionButtons from './components/ActionButtons';
 function App() {
     const [activeTab, setActiveTab] = useState('video-processing');
     const [processingState, setProcessingState] = useState('idle'); // idle, processing, paused
+    const [processingProgress, setProcessingProgress] = useState(0);
+    const [currentFile, setCurrentFile] = useState('');
 
     const tabs = [
         { id: 'video-merge', label: '视频合并' },
@@ -15,6 +17,25 @@ function App() {
         { id: 'image-to-video', label: '图片转视频' },
         { id: 'video-processing', label: '视频处理' }
     ];
+
+    // 处理回调函数
+    const handleProcessingStart = () => {
+        setProcessingState('processing');
+        setProcessingProgress(0);
+        setCurrentFile('');
+    };
+
+    const handleProcessingProgress = (progress) => {
+        setProcessingProgress(progress.overallProgress);
+        setCurrentFile(progress.currentFile);
+    };
+
+    const handleProcessingComplete = (results) => {
+        setProcessingState('idle');
+        setProcessingProgress(100);
+        setCurrentFile('');
+        console.log('处理完成:', results);
+    };
 
     return (
         <div className="min-h-screen bg-white">
@@ -46,13 +67,21 @@ function App() {
                 {activeTab === 'video-processing' && (
                     <div className="space-y-6">
                         {/* 视频处理面板 */}
-                        <VideoProcessingPanel />
+                        <VideoProcessingPanel 
+                            onProcessingStart={handleProcessingStart}
+                            onProcessingProgress={handleProcessingProgress}
+                            onProcessingComplete={handleProcessingComplete}
+                        />
 
                         {/* 文件夹设置 */}
                         <FolderSettings />
 
                         {/* 处理进度 */}
-                        <ProcessingProgress state={processingState} />
+                        <ProcessingProgress 
+                            state={processingState} 
+                            progress={processingProgress}
+                            currentFile={currentFile}
+                        />
 
                         {/* 处理日志 */}
                         <ProcessingLog />

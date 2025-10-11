@@ -1,0 +1,32 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+// 暴露安全的API给渲染进程
+contextBridge.exposeInMainWorld('electronAPI', {
+  // 检查FFmpeg是否可用
+  checkFFmpeg: () => ipcRenderer.invoke('check-ffmpeg'),
+  
+  // 处理视频
+  processVideos: (inputDir, outputDir, settings) => 
+    ipcRenderer.invoke('process-videos', inputDir, outputDir, settings),
+  
+  // 选择文件夹
+  selectDirectory: () => ipcRenderer.invoke('select-directory'),
+  
+  // 监听视频处理进度
+  onVideoProcessingProgress: (callback) => {
+    ipcRenderer.on('video-processing-progress', (event, progress) => callback(progress));
+  },
+  
+  // 监听文件处理完成
+  onVideoFileComplete: (callback) => {
+    ipcRenderer.on('video-file-complete', (event, data) => callback(data));
+  },
+  
+  // 移除监听器
+  removeAllListeners: (channel) => {
+    ipcRenderer.removeAllListeners(channel);
+  },
+  
+  // 退出应用
+  quit: () => ipcRenderer.invoke('quit-app')
+});
