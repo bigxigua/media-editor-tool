@@ -10,6 +10,11 @@ node_modules/
 /build
 /dist
 
+# Electron build outputs
+dist/
+release/
+out/
+
 # Misc
 .DS_Store
 .env.local
@@ -34,6 +39,18 @@ pids
 # Optional eslint cache
 .eslintcache
 
+# Electron cache and binaries
+electron-cache/
+.cache/
+*.zip
+*.dmg
+*.exe
+*.AppImage
+*.deb
+*.rpm
+*.snap
+*.blockmap
+
 # Output of 'npm pack'
 *.tgz
 
@@ -51,3 +68,34 @@ pids
 
 # OS
 Thumbs.db
+
+# Electron specific
+app/
+app.asar
+*.asar
+*.asar.unpacked
+
+# Build artifacts
+*.log
+*.tmp
+*.temp
+builder-debug.yml
+builder-effective-config.yaml
+
+# Platform specific
+win-unpacked/
+win-ia32-unpacked/
+mac/
+mac-arm64/
+linux-unpacked/
+
+# Icon generation
+assets/icon_env/
+assets/*.png
+assets/*.ico
+assets/*.icns
+!assets/README.md
+!assets/icon-preview.html
+!assets/generate_icons.py
+!assets/icon.svg
+!assets/icon-simple.svg

@@ -12,7 +12,18 @@
 		"electron": "electron .",
 		"electron-dev": "concurrently \"npm start\" \"wait-on http://localhost:3000 && electron .\"",
 		"electron-pack": "npm run build && electron-builder",
-		"preelectron-pack": "npm run build"
+		"preelectron-pack": "npm run build",
+		"pack:all": "npm run build && electron-builder --mac --win --linux",
+		"pack:mac": "npm run build && electron-builder --mac",
+		"pack:win": "npm run build && electron-builder --win",
+		"pack:linux": "npm run build && electron-builder --linux",
+		"pack:mac-dmg": "npm run build && electron-builder --mac dmg",
+		"pack:win-nsis": "npm run build && electron-builder --win nsis",
+		"pack:win-portable": "npm run build && electron-builder --win portable",
+		"dist": "npm run build && electron-builder --publish=never",
+		"pack:offline": "npm run build && electron-builder --publish=never --config.nsis.oneClick=false",
+		"pack:mac-offline": "npm run build && electron-builder --mac --publish=never",
+		"pack:win-offline": "npm run build && electron-builder --win --publish=never"
 	},
 	"keywords": [
 		"electron",
@@ -29,7 +40,6 @@
 		"concurrently": "^8.2.0",
 		"electron": "^27.0.0",
 		"electron-builder": "^24.0.0",
-		"electron-is-dev": "^2.0.0",
 		"postcss": "^8.4.24",
 		"tailwindcss": "^3.3.0",
 		"wait-on": "^7.0.0"
@@ -56,12 +66,75 @@
 		"appId": "com.example.video-editing-tool",
 		"productName": "视频剪辑工具",
 		"directories": {
-			"output": "dist"
+			"output": "dist",
+			"buildResources": "build"
+		},
+		"electronDownload": {
+			"cache": "./electron-cache"
 		},
 		"files": [
 			"build/**/*",
 			"public/electron.js",
-			"node_modules/**/*"
-		]
+			"node_modules/**/*",
+			"!node_modules/**/*.{iml,o,hprof,orig,pyc,pyo,rbc,swp,csproj,sln,xproj}",
+			"!.editorconfig",
+			"!**/._*",
+			"!**/.DS_Store",
+			"!**/Thumbs.db"
+		],
+		"mac": {
+			"category": "public.app-category.video",
+			"target": [
+				{
+					"target": "dmg",
+					"arch": ["x64", "arm64"]
+				},
+				{
+					"target": "zip",
+					"arch": ["x64", "arm64"]
+				}
+			],
+			"icon": "assets/icon.icns"
+		},
+		"win": {
+			"target": [
+				{
+					"target": "nsis",
+					"arch": ["x64", "ia32"]
+				},
+				{
+					"target": "portable",
+					"arch": ["x64", "ia32"]
+				}
+			],
+			"icon": "assets/icon.ico"
+		},
+		"linux": {
+			"target": [
+				{
+					"target": "AppImage",
+					"arch": ["x64"]
+				},
+				{
+					"target": "deb",
+					"arch": ["x64"]
+				}
+			],
+			"icon": "assets/icon.png"
+		},
+		"nsis": {
+			"oneClick": false,
+			"allowToChangeInstallationDirectory": true,
+			"installerIcon": "assets/icon.ico",
+			"uninstallerIcon": "assets/icon.ico",
+			"installerHeaderIcon": "assets/icon.ico",
+			"createDesktopShortcut": true,
+			"createStartMenuShortcut": true,
+			"shortcutName": "视频剪辑工具"
+		},
+		"dmg": {
+			"title": "视频剪辑工具",
+			"icon": "assets/icon.icns"
+		}
 	}
 }

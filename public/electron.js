@@ -1,6 +1,10 @@
 const { app, BrowserWindow, Menu } = require('electron');
 const path = require('path');
-const isDev = require('electron-is-dev');
+
+// 检测是否为开发环境
+const isDev = process.env.NODE_ENV === 'development' || 
+              process.env.ELECTRON_IS_DEV === '1' ||
+              !app.isPackaged;
 
 let mainWindow;
 
