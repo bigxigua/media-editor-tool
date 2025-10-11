@@ -1,7 +1,7 @@
 {
-	"name": "video-editing-tool",
+	"name": "media-editor-tool",
 	"version": "1.0.0",
-	"description": "视频剪辑工具 - Electron应用",
+	"description": "媒体编辑工具 - Electron应用",
 	"main": "public/electron.js",
 	"homepage": "./",
 	"scripts": {
@@ -28,8 +28,8 @@
 	"keywords": [
 		"electron",
 		"react",
-		"video-editing",
-		"video-processing"
+		"media-editing",
+		"media-processing"
 	],
 	"author": "Your Name",
 	"license": "MIT",
@@ -63,8 +63,8 @@
 		]
 	},
 	"build": {
-		"appId": "com.example.video-editing-tool",
-		"productName": "视频剪辑工具",
+		"appId": "com.example.media-editor-tool",
+		"productName": "媒体编辑工具",
 		"directories": {
 			"output": "dist",
 			"buildResources": "build"
@@ -130,10 +130,10 @@
 			"installerHeaderIcon": "assets/icon.ico",
 			"createDesktopShortcut": true,
 			"createStartMenuShortcut": true,
-			"shortcutName": "视频剪辑工具"
+			"shortcutName": "媒体编辑工具"
 		},
 		"dmg": {
-			"title": "视频剪辑工具",
+			"title": "媒体编辑工具",
 			"icon": "assets/icon.icns"
 		}
 	}

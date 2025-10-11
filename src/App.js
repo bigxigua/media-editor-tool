@@ -20,7 +20,7 @@ function App() {
         <div className="min-h-screen bg-white">
             {/* 标题 */}
             <div className="text-center py-6">
-                <h1 className="text-3xl font-bold text-gray-900">视频剪辑工具</h1>
+                <h1 className="text-3xl font-bold text-gray-900">媒体编辑工具</h1>
             </div>
 
             {/* 功能选项卡 */}
