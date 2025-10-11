@@ -1,0 +1,338 @@
+import React, { useState } from 'react';
+
+const WorkflowStep = ({ 
+    stepNumber, 
+    step, 
+    onUpdateStep, 
+    onDeleteStep, 
+    isLastStep,
+    canDelete,
+    isNewStep = false
+}) => {
+    const [isExpanded, setIsExpanded] = useState(isNewStep || false);
+
+    const processTypes = [
+        { id: 'videoCropping', label: '视频裁剪', icon: '✂️' },
+        { id: 'videoSizeBitrate', label: '视频尺寸/码率调整', icon: '📐' },
+        { id: 'videoSpeed', label: '视频变速', icon: '⚡' },
+        { id: 'videoLoop', label: '视频循环', icon: '🔄' },
+        { id: 'videoSplit', label: '视频分割', icon: '✂️' }
+    ];
+
+    const updateStepType = (typeId) => {
+        const newStep = { ...step, type: typeId, settings: {} };
+        onUpdateStep(stepNumber, newStep);
+    };
+
+    const updateSetting = (field, value) => {
+        const newStep = {
+            ...step,
+            settings: {
+                ...step.settings,
+                [field]: value
+            }
+        };
+        onUpdateStep(stepNumber, newStep);
+    };
+
+    const renderSettings = () => {
+        if (!step.type) return null;
+
+        switch (step.type) {
+            case 'videoCropping':
+                return (
+                    <div className="form-group">
+                        <div className="input-group">
+                            <label className="input-group-label">删除每个视频前</label>
+                            <input
+                                type="number"
+                                value={step.settings.deleteBefore || ''}
+                                onChange={(e) => updateSetting('deleteBefore', e.target.value)}
+                                className="form-input-small"
+                                placeholder="0"
+                                min="0"
+                            />
+                            <span className="input-group-unit">秒</span>
+                        </div>
+                        <div className="input-group">
+                            <label className="input-group-label">删除每个视频后</label>
+                            <input
+                                type="number"
+                                value={step.settings.deleteAfter || ''}
+                                onChange={(e) => updateSetting('deleteAfter', e.target.value)}
+                                className="form-input-small"
+                                placeholder="0"
+                                min="0"
+                            />
+                            <span className="input-group-unit">秒</span>
+                        </div>
+                    </div>
+                );
+
+            case 'videoSizeBitrate':
+                return (
+                    <div className="form-group">
+                        <div className="space-y-4">
+                            <div>
+                                <label className="form-label">📐 输出尺寸</label>
+                                <div className="input-group">
+                                    <input
+                                        type="number"
+                                        value={step.settings.customWidth || '1080'}
+                                        onChange={(e) => updateSetting('customWidth', e.target.value)}
+                                        className="form-input-small"
+                                        min="1"
+                                    />
+                                    <span className="input-group-unit">×</span>
+                                    <input
+                                        type="number"
+                                        value={step.settings.customHeight || '1920'}
+                                        onChange={(e) => updateSetting('customHeight', e.target.value)}
+                                        className="form-input-small"
+                                        min="1"
+                                    />
+                                </div>
+                            </div>
+                            <div className="input-group">
+                                <label className="input-group-label">🎥 视频码率</label>
+                                <input
+                                    type="number"
+                                    value={step.settings.videoBitrate || '1500'}
+                                    onChange={(e) => updateSetting('videoBitrate', e.target.value)}
+                                    className="form-input-small"
+                                    min="100"
+                                />
+                                <span className="input-group-unit">Kbps</span>
+                            </div>
+                            <div className="checkbox-item">
+                                <input
+                                    type="checkbox"
+                                    id={`audio-bitrate-${stepNumber}`}
+                                    checked={step.settings.audioBitrateEnabled || false}
+                                    onChange={(e) => updateSetting('audioBitrateEnabled', e.target.checked)}
+                                    className="checkbox-input"
+                                />
+                                <label htmlFor={`audio-bitrate-${stepNumber}`} className="checkbox-label">
+                                    🔊 启用音频码率调整
+                                </label>
+                            </div>
+                            {step.settings.audioBitrateEnabled && (
+                                <div className="input-group">
+                                    <label className="input-group-label">🎵 音频码率</label>
+                                    <input
+                                        type="number"
+                                        value={step.settings.audioBitrate || '128'}
+                                        onChange={(e) => updateSetting('audioBitrate', e.target.value)}
+                                        className="form-input-small"
+                                        min="64"
+                                    />
+                                    <span className="input-group-unit">Kbps</span>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                );
+
+            case 'videoSpeed':
+                return (
+                    <div className="form-group">
+                        <div className="input-group">
+                            <label className="input-group-label">⚡ 播放倍数</label>
+                            <input
+                                type="number"
+                                step="0.1"
+                                min="0.1"
+                                max="3"
+                                value={step.settings.multiplier || '1.1'}
+                                onChange={(e) => updateSetting('multiplier', e.target.value)}
+                                className="form-input-small"
+                            />
+                            <span className="input-group-unit">倍 (0.1~3)</span>
+                        </div>
+                        <div className="text-xs text-gray-500 mt-2">
+                            💡 提示：1.0为正常速度，大于1.0为加速，小于1.0为减速
+                        </div>
+                    </div>
+                );
+
+            case 'videoLoop':
+                return (
+                    <div className="form-group">
+                        <div className="input-group">
+                            <label className="input-group-label">🔄 循环至</label>
+                            <input
+                                type="number"
+                                value={step.settings.loopToSeconds || '20'}
+                                onChange={(e) => updateSetting('loopToSeconds', e.target.value)}
+                                className="form-input-small"
+                                min="1"
+                            />
+                            <span className="input-group-unit">秒</span>
+                        </div>
+                        <div className="text-xs text-gray-500 mt-2">
+                            💡 提示：视频将循环播放直到达到指定时长
+                        </div>
+                    </div>
+                );
+
+            case 'videoSplit':
+                return (
+                    <div className="form-group">
+                        <div className="space-y-4">
+                            <div>
+                                <label className="form-label">✂️ 分割方式</label>
+                                <div className="radio-group">
+                                    <div className="radio-item">
+                                        <input
+                                            type="radio"
+                                            id={`split-quantity-${stepNumber}`}
+                                            name={`split-type-${stepNumber}`}
+                                            checked={step.settings.splitType === 'quantity'}
+                                            onChange={() => updateSetting('splitType', 'quantity')}
+                                            className="radio-input"
+                                        />
+                                        <label htmlFor={`split-quantity-${stepNumber}`} className="radio-label">
+                                            按数量分割
+                                        </label>
+                                    </div>
+                                    <div className="radio-item">
+                                        <input
+                                            type="radio"
+                                            id={`split-duration-${stepNumber}`}
+                                            name={`split-type-${stepNumber}`}
+                                            checked={step.settings.splitType === 'duration'}
+                                            onChange={() => updateSetting('splitType', 'duration')}
+                                            className="radio-input"
+                                        />
+                                        <label htmlFor={`split-duration-${stepNumber}`} className="radio-label">
+                                            按时长分割
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div className="input-group">
+                                <label className="input-group-label">
+                                    {step.settings.splitType === 'quantity' ? '📊 分段数量' : '⏱️ 每段时长'}
+                                </label>
+                                <input
+                                    type="text"
+                                    value={step.settings.segmentValue || ''}
+                                    onChange={(e) => updateSetting('segmentValue', e.target.value)}
+                                    className="form-input-medium"
+                                    placeholder={step.settings.splitType === 'quantity' ? '例如：3' : '例如：30'}
+                                />
+                                <span className="input-group-unit">
+                                    {step.settings.splitType === 'quantity' ? '段' : '秒'}
+                                </span>
+                            </div>
+                            <div className="text-xs text-gray-500 mt-2">
+                                💡 提示：{step.settings.splitType === 'quantity' 
+                                    ? '视频将被平均分割成指定数量的片段' 
+                                    : '视频将按指定时长分割成多个片段'}
+                            </div>
+                        </div>
+                    </div>
+                );
+
+            default:
+                return null;
+        }
+    };
+
+    const selectedProcessType = processTypes.find(type => type.id === step.type);
+
+    return (
+        <div className={`workflow-step fade-in ${isNewStep ? 'ring-2 ring-green-400 ring-opacity-50' : ''}`}>
+            {/* 步骤头部 */}
+            <div className={`workflow-step-header ${isNewStep ? 'bg-gradient-to-r from-green-50 to-emerald-50' : ''}`}>
+                <div className="flex items-center justify-between">
+                    <div className="flex items-center space-x-3">
+                        <div className={`flex items-center justify-center w-10 h-10 text-white rounded-full font-bold text-lg shadow-lg ${
+                            isNewStep 
+                                ? 'bg-gradient-to-r from-green-500 to-emerald-500 animate-pulse' 
+                                : 'bg-gradient-to-r from-blue-500 to-indigo-500'
+                        }`}>
+                            {stepNumber}
+                        </div>
+                        <div>
+                            <h3 className="text-lg font-semibold text-gray-900">
+                                {selectedProcessType ? (
+                                    <span className="flex items-center space-x-2">
+                                        <span className="text-xl">{selectedProcessType.icon}</span>
+                                        <span>{selectedProcessType.label}</span>
+                                    </span>
+                                ) : (
+                                    '选择处理类型'
+                                )}
+                            </h3>
+                            <p className="text-sm text-gray-600">
+                                {isNewStep ? '🆕 新步骤 - 请选择处理类型' : 
+                                 selectedProcessType ? '已配置' : '请选择要执行的处理操作'}
+                            </p>
+                        </div>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                        <button
+                            onClick={() => setIsExpanded(!isExpanded)}
+                            className="p-2 text-gray-400 hover:text-gray-600 transition-colors rounded-lg hover:bg-gray-100"
+                        >
+                            <span className="text-lg">{isExpanded ? '▲' : '▼'}</span>
+                        </button>
+                        {canDelete && (
+                            <button
+                                onClick={() => onDeleteStep(stepNumber)}
+                                className="p-2 text-red-400 hover:text-red-600 transition-colors rounded-lg hover:bg-red-50"
+                            >
+                                <span className="text-lg">🗑️</span>
+                            </button>
+                        )}
+                    </div>
+                </div>
+            </div>
+
+            {/* 步骤内容 */}
+            {isExpanded && (
+                <div className="workflow-step-content">
+                    {/* 处理类型选择 */}
+                    <div className="mb-6">
+                        <label className="block text-sm font-semibold text-gray-700 mb-3">
+                            选择处理类型
+                        </label>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                            {processTypes.map((type) => (
+                                <button
+                                    key={type.id}
+                                    onClick={() => updateStepType(type.id)}
+                                    className={`process-type-btn ${
+                                        step.type === type.id ? 'active' : 'inactive'
+                                    }`}
+                                >
+                                    <div className="flex items-center space-x-3">
+                                        <span className="text-2xl">{type.icon}</span>
+                                        <span className="text-sm font-medium">{type.label}</span>
+                                    </div>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* 设置选项 */}
+                    {step.type && (
+                        <div className="settings-panel">
+                            {renderSettings()}
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {/* 连接线 */}
+            {!isLastStep && (
+                <div className="flex justify-center py-2">
+                    <div className="w-px h-6 bg-gray-300"></div>
+                </div>
+            )}
+        </div>
+    );
+};
+
+export default WorkflowStep;
