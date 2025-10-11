@@ -50,12 +50,12 @@ class VideoProcessor {
 					reject(err);
 					return;
 				}
-				
+
 				const videoFiles = files.filter(file => {
 					const ext = path.extname(file).toLowerCase();
 					return this.supportedFormats.includes(ext);
 				});
-				
+
 				resolve(videoFiles);
 			});
 		});
@@ -66,20 +66,25 @@ class VideoProcessor {
 		try {
 			switch (processType) {
 				case 'videoCropping':
-					return await this.trimVideo(inputPath, outputPath, settings.trimSeconds || 0);
-					
+					return await this.trimVideo(
+						inputPath,
+						outputPath,
+						settings.trimSeconds || 0,
+						settings.trimEndSeconds || 0
+					);
+
 				case 'videoSizeBitrate':
 					return await this.resizeVideo(inputPath, outputPath, settings);
-					
+
 				case 'videoSpeed':
 					return await this.changeVideoSpeed(inputPath, outputPath, settings.speed || 1.0);
-					
+
 				case 'videoLoop':
 					return await this.loopVideo(inputPath, outputPath, settings.loopToSeconds || 20);
-					
+
 				case 'videoSplit':
 					return await this.splitVideo(inputPath, outputPath, settings);
-					
+
 				default:
 					throw new Error(`不支持的处理类型: ${processType}`);
 			}
@@ -92,44 +97,84 @@ class VideoProcessor {
 	}
 
 	// 裁剪视频
-	async trimVideo(inputPath, outputPath, trimSeconds, onProgress) {
+	async trimVideo(inputPath, outputPath, trimSeconds, trimEndSeconds = 0) {
 		return new Promise((resolve, reject) => {
 			const args = [
 				'-i', inputPath,
-				'-ss', trimSeconds.toString(),
 				'-c:v', 'libx264',
 				'-preset', 'medium',
 				'-crf', '23',
 				'-c:a', 'aac',
 				'-b:a', '128k',
-				'-movflags', '+faststart',
-				'-y',
-				outputPath
+				'-movflags', '+faststart'
 			];
+
+			// 添加裁剪参数
+			if (trimSeconds > 0) {
+				args.push('-ss', trimSeconds.toString());
+			}
+
+			if (trimEndSeconds > 0) {
+				args.push('-t', trimEndSeconds.toString());
+			}
+
+			args.push('-y', outputPath);
+
+			console.log('FFmpeg裁剪命令:', 'ffmpeg', args.join(' '));
+
 			const ffmpeg = spawn('ffmpeg', args);
 			let errorOutput = '';
+
 			ffmpeg.stderr.on('data', (data) => {
 				const output = data.toString();
 				errorOutput += output;
-				// 解析进度信息
-				const durationMatch = output.match(/Duration: (\d{2}):(\d{2}):(\d{2})\.(\d{2})/);
-				const timeMatch = output.match(/time=(\d{2}):(\d{2}):(\d{2})\.(\d{2})/);
-				if (durationMatch && timeMatch && onProgress) {
-					const duration = this.parseTime(durationMatch);
-					const current = this.parseTime(timeMatch);
-					const progress = Math.min((current / duration) * 100, 100);
-					onProgress(progress);
-				}
 			});
+
 			ffmpeg.on('close', (code) => {
 				if (code === 0) {
-					resolve(outputPath);
+					if (fs.existsSync(outputPath)) {
+						const stats = fs.statSync(outputPath);
+						if (stats.size > 0) {
+							resolve({
+								success: true,
+								outputFile: outputPath,
+								message: `视频裁剪成功: 删除前${trimSeconds}秒, 删除后${trimEndSeconds}秒`
+							});
+						} else {
+							resolve({
+								success: false,
+								error: '输出文件为空'
+							});
+						}
+					} else {
+						resolve({
+							success: false,
+							error: '输出文件未生成'
+						});
+					}
 				} else {
-					reject(new Error(`视频处理失败: ${errorOutput}`));
+					const errorLines = errorOutput.split('\n').filter(line =>
+						line.includes('Error') ||
+						line.includes('error') ||
+						line.includes('failed')
+					);
+
+					const errorMsg = errorLines.length > 0
+						? errorLines.join('; ')
+						: `FFmpeg处理失败，退出码: ${code}`;
+
+					resolve({
+						success: false,
+						error: `视频裁剪失败: ${errorMsg}`
+					});
 				}
 			});
+
 			ffmpeg.on('error', (error) => {
-				reject(new Error(`启动FFmpeg失败: ${error.message}`));
+				resolve({
+					success: false,
+					error: `启动FFmpeg失败: ${error.message}`
+				});
 			});
 		});
 	}
@@ -147,41 +192,105 @@ class VideoProcessor {
 	// 调整视频尺寸和码率
 	async resizeVideo(inputPath, outputPath, settings) {
 		return new Promise((resolve, reject) => {
+			const width = settings.width || 1080;
+			const height = settings.height || 1920;
+			const videoBitrate = settings.videoBitrate || 1500;
+			const audioBitrate = settings.audioBitrate || 128;
+
+			// 构建FFmpeg参数，参考process_videos.sh的实现
 			const args = [
 				'-i', inputPath,
-				'-vf', `scale=${settings.width}:${settings.height}`,
+				// 使用更智能的缩放和裁剪策略
+				'-vf', `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`,
+				// 视频编码设置
 				'-c:v', 'libx264',
-				'-b:v', `${settings.videoBitrate}k`,
+				'-pix_fmt', 'yuv420p',
 				'-preset', 'medium',
-				'-crf', '23'
+				'-crf', '23',
+				// 视频码率设置（参考shell脚本的码率控制）
+				'-b:v', `${videoBitrate}k`,
+				'-minrate', '517k',
+				'-maxrate', '2000k',
+				'-bufsize', '3000k'
 			];
 
-			// 添加音频码率设置
-			if (settings.audioBitrate) {
-				args.push('-c:a', 'aac', '-b:a', `${settings.audioBitrate}k`);
+			// 音频编码设置
+			if (settings.audioBitrateEnabled && audioBitrate) {
+				args.push('-c:a', 'aac', '-b:a', `${audioBitrate}k`);
 			} else {
 				args.push('-c:a', 'copy');
 			}
 
-			args.push('-movflags', '+faststart', '-y', outputPath);
+			// 输出优化设置
+			args.push(
+				'-movflags', '+faststart',  // 优化网络播放
+				'-y',  // 覆盖输出文件
+				outputPath
+			);
+
+			console.log('FFmpeg命令:', 'ffmpeg', args.join(' '));
 
 			const ffmpeg = spawn('ffmpeg', args);
 			let errorOutput = '';
+			let progressOutput = '';
 
+			// 监听标准错误输出（FFmpeg的进度信息）
 			ffmpeg.stderr.on('data', (data) => {
-				errorOutput += data.toString();
+				const output = data.toString();
+				errorOutput += output;
+				progressOutput += output;
+
+				// 解析进度信息（可选）
+				const durationMatch = output.match(/Duration: (\d{2}):(\d{2}):(\d{2})\.(\d{2})/);
+				const timeMatch = output.match(/time=(\d{2}):(\d{2}):(\d{2})\.(\d{2})/);
+
+				if (durationMatch && timeMatch) {
+					const duration = this.parseTime(durationMatch);
+					const current = this.parseTime(timeMatch);
+					const progress = Math.min((current / duration) * 100, 100);
+					console.log(`处理进度: ${progress.toFixed(1)}%`);
+				}
 			});
 
 			ffmpeg.on('close', (code) => {
 				if (code === 0) {
-					resolve({
-						success: true,
-						outputFile: outputPath
-					});
+					// 检查输出文件是否真的存在
+					if (fs.existsSync(outputPath)) {
+						const stats = fs.statSync(outputPath);
+						if (stats.size > 0) {
+							resolve({
+								success: true,
+								outputFile: outputPath,
+								message: `视频尺寸调整成功: ${width}x${height}, 码率: ${videoBitrate}k`
+							});
+						} else {
+							resolve({
+								success: false,
+								error: '输出文件为空'
+							});
+						}
+					} else {
+						resolve({
+							success: false,
+							error: '输出文件未生成'
+						});
+					}
 				} else {
+					// 提取有用的错误信息
+					const errorLines = errorOutput.split('\n').filter(line =>
+						line.includes('Error') ||
+						line.includes('error') ||
+						line.includes('failed') ||
+						line.includes('Invalid')
+					);
+
+					const errorMsg = errorLines.length > 0
+						? errorLines.join('; ')
+						: `FFmpeg处理失败，退出码: ${code}`;
+
 					resolve({
 						success: false,
-						error: `视频尺寸调整失败: ${errorOutput}`
+						error: `视频尺寸调整失败: ${errorMsg}`
 					});
 				}
 			});
@@ -198,10 +307,27 @@ class VideoProcessor {
 	// 改变视频播放速度
 	async changeVideoSpeed(inputPath, outputPath, speed) {
 		return new Promise((resolve, reject) => {
+			// 限制速度范围
+			const clampedSpeed = Math.max(0.1, Math.min(3.0, speed));
+
+			// 对于音频变速，需要处理atempo的限制（0.5-2.0）
+			let audioFilter = '';
+			if (clampedSpeed >= 0.5 && clampedSpeed <= 2.0) {
+				audioFilter = `atempo=${clampedSpeed}`;
+			} else if (clampedSpeed < 0.5) {
+				// 对于很慢的速度，使用多个atempo串联
+				const factor = Math.ceil(0.5 / clampedSpeed);
+				audioFilter = Array(factor).fill('atempo=0.5').join(',');
+			} else {
+				// 对于很快的速度，使用多个atempo串联
+				const factor = Math.ceil(clampedSpeed / 2.0);
+				audioFilter = Array(factor).fill('atempo=2.0').join(',');
+			}
+
 			const args = [
 				'-i', inputPath,
-				'-filter:v', `setpts=${1/speed}*PTS`,
-				'-filter:a', `atempo=${speed}`,
+				'-filter:v', `setpts=${1 / clampedSpeed}*PTS`,
+				'-filter:a', audioFilter,
 				'-c:v', 'libx264',
 				'-c:a', 'aac',
 				'-preset', 'medium',
@@ -210,6 +336,8 @@ class VideoProcessor {
 				'-y',
 				outputPath
 			];
+
+			console.log('FFmpeg变速命令:', 'ffmpeg', args.join(' '));
 
 			const ffmpeg = spawn('ffmpeg', args);
 			let errorOutput = '';
@@ -220,14 +348,40 @@ class VideoProcessor {
 
 			ffmpeg.on('close', (code) => {
 				if (code === 0) {
-					resolve({
-						success: true,
-						outputFile: outputPath
-					});
+					if (fs.existsSync(outputPath)) {
+						const stats = fs.statSync(outputPath);
+						if (stats.size > 0) {
+							resolve({
+								success: true,
+								outputFile: outputPath,
+								message: `视频变速成功: ${clampedSpeed}倍速`
+							});
+						} else {
+							resolve({
+								success: false,
+								error: '输出文件为空'
+							});
+						}
+					} else {
+						resolve({
+							success: false,
+							error: '输出文件未生成'
+						});
+					}
 				} else {
+					const errorLines = errorOutput.split('\n').filter(line =>
+						line.includes('Error') ||
+						line.includes('error') ||
+						line.includes('failed')
+					);
+
+					const errorMsg = errorLines.length > 0
+						? errorLines.join('; ')
+						: `FFmpeg处理失败，退出码: ${code}`;
+
 					resolve({
 						success: false,
-						error: `视频变速失败: ${errorOutput}`
+						error: `视频变速失败: ${errorMsg}`
 					});
 				}
 			});

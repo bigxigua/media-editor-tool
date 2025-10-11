@@ -118,10 +118,10 @@ class ProcessingUtils {
      * @param {string} error - 错误信息（可选）
      */
     fileComplete(fileName, success, error = '') {
-        const message = success 
+        const message = success
             ? `文件 ${fileName} 处理成功`
             : `文件 ${fileName} 处理失败: ${error}`;
-        
+
         this.addLog(message, success ? 'success' : 'error');
     }
 
@@ -132,7 +132,7 @@ class ProcessingUtils {
     completeProcessing(results) {
         const successCount = results.filter(r => r.success).length;
         const totalCount = results.length;
-        
+
         this.addLog(
             `处理完成！成功处理 ${successCount}/${totalCount} 个文件`,
             successCount === totalCount ? 'success' : 'warning'
