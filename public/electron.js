@@ -669,55 +669,222 @@ class VideoProcessor {
 
 	// 视频分割
 	async splitVideo(inputPath, outputPath, settings) {
-		return new Promise((resolve, reject) => {
-			let args = ['-i', inputPath];
+		return new Promise(async (resolve, reject) => {
+			try {
+				// 获取视频时长
+				const videoDuration = await this.getVideoDuration(inputPath);
+				console.log(`视频总时长: ${videoDuration}秒`);
 
-			if (settings.splitType === 'quantity') {
-				// 按数量分割
-				const segmentCount = parseInt(settings.segmentValue) || 2;
-				args.push('-f', 'segment', '-segment_time', '0', '-segment_list', 'split_list.txt');
-			} else {
-				// 按时长分割
-				const segmentDuration = parseInt(settings.segmentValue) || 30;
-				args.push('-f', 'segment', '-segment_time', segmentDuration.toString());
-			}
+				let segmentDuration;
+				let segmentCount;
 
-			args.push('-c:v', 'libx264', '-c:a', 'aac', '-preset', 'medium', '-crf', '23', '-y');
-
-			// 生成输出文件名模式
-			const ext = path.extname(outputPath);
-			const name = path.basename(outputPath, ext);
-			const dir = path.dirname(outputPath);
-			const outputPattern = path.join(dir, `${name}_%03d${ext}`);
-			args.push(outputPattern);
-
-			const ffmpeg = spawn('ffmpeg', args);
-			let errorOutput = '';
-
-			ffmpeg.stderr.on('data', (data) => {
-				errorOutput += data.toString();
-			});
-
-			ffmpeg.on('close', (code) => {
-				if (code === 0) {
-					resolve({
-						success: true,
-						outputFile: outputPath // 返回第一个分割文件
-					});
+				if (settings.splitType === 'quantity') {
+					// 按数量分割
+					segmentCount = parseInt(settings.segmentValue) || 2;
+					segmentDuration = videoDuration / segmentCount;
+					console.log(`按数量分割: ${segmentCount}段, 每段约${segmentDuration.toFixed(1)}秒`);
 				} else {
-					resolve({
-						success: false,
-						error: `视频分割失败: ${errorOutput}`
+					// 按时长分割
+					segmentDuration = parseInt(settings.segmentValue) || 30;
+					segmentCount = Math.ceil(videoDuration / segmentDuration);
+					console.log(`按时长分割: 每段${segmentDuration}秒, 共${segmentCount}段`);
+				}
+
+				// 生成输出文件名模式
+				const ext = path.extname(outputPath);
+				const name = path.basename(outputPath, ext);
+				const dir = path.dirname(outputPath);
+				const outputPattern = path.join(dir, `${name}_%03d${ext}`);
+
+				let generatedFiles = [];
+
+				if (settings.splitType === 'quantity') {
+					// 按数量分割：使用多个FFmpeg命令分别截取
+					console.log('使用按数量分割模式');
+					
+					for (let i = 0; i < segmentCount; i++) {
+						const startTime = i * segmentDuration;
+						const segmentFile = path.join(dir, `${name}_${String(i).padStart(3, '0')}${ext}`);
+						
+						// 构建单个片段的FFmpeg参数
+						// 将-ss放在输入文件之前，避免黑屏问题
+						const args = [
+							'-ss', startTime.toString(),
+							'-i', inputPath,
+							'-t', segmentDuration.toString(),
+							'-c:v', 'libx264',
+							'-c:a', 'aac',
+							'-preset', 'medium',
+							'-crf', '23',
+							'-pix_fmt', 'yuv420p',
+							'-movflags', '+faststart',
+							'-avoid_negative_ts', 'make_zero', // 避免负时间戳
+							'-y',
+							segmentFile
+						];
+
+						console.log(`处理第${i + 1}段: ffmpeg ${args.join(' ')}`);
+
+						// 等待当前片段处理完成
+						await new Promise((segmentResolve, segmentReject) => {
+							const ffmpeg = spawn('ffmpeg', args);
+							let errorOutput = '';
+
+							ffmpeg.stderr.on('data', (data) => {
+								errorOutput += data.toString();
+							});
+
+							ffmpeg.on('close', (code) => {
+								if (code === 0) {
+									if (fs.existsSync(segmentFile)) {
+										const stats = fs.statSync(segmentFile);
+										if (stats.size > 0) {
+											generatedFiles.push(segmentFile);
+											console.log(`第${i + 1}段处理成功: ${segmentFile}`);
+											segmentResolve();
+										} else {
+											segmentReject(new Error(`第${i + 1}段文件为空`));
+										}
+									} else {
+										segmentReject(new Error(`第${i + 1}段文件未生成`));
+									}
+								} else {
+									const errorLines = errorOutput.split('\n').filter(line =>
+										line.includes('Error') ||
+										line.includes('error') ||
+										line.includes('failed')
+									);
+									const errorMsg = errorLines.length > 0
+										? errorLines.join('; ')
+										: `FFmpeg处理失败，退出码: ${code}`;
+									segmentReject(new Error(`第${i + 1}段处理失败: ${errorMsg}`));
+								}
+							});
+
+							ffmpeg.on('error', (error) => {
+								segmentReject(new Error(`启动FFmpeg失败: ${error.message}`));
+							});
+						});
+					}
+
+					// 所有片段处理完成
+					if (generatedFiles.length > 0) {
+						resolve({
+							success: true,
+							outputFile: generatedFiles[0],
+							outputFiles: generatedFiles,
+							message: `视频分割成功: 生成${generatedFiles.length}个文件 (每段约${segmentDuration.toFixed(1)}秒)`
+						});
+					} else {
+						resolve({
+							success: false,
+							error: '未生成任何分割文件'
+						});
+					}
+
+				} else {
+					// 按时长分割：使用segment模式
+					console.log('使用按时长分割模式');
+					
+					const args = [
+						'-i', inputPath,
+						'-f', 'segment',
+						'-segment_time', segmentDuration.toString(),
+						'-c:v', 'libx264',
+						'-c:a', 'aac',
+						'-preset', 'medium',
+						'-crf', '23',
+						'-pix_fmt', 'yuv420p',
+						'-movflags', '+faststart',
+						'-reset_timestamps', '1',
+						'-y',
+						outputPattern
+					];
+
+					console.log('FFmpeg分割命令:', 'ffmpeg', args.join(' '));
+
+					const ffmpeg = spawn('ffmpeg', args);
+					let errorOutput = '';
+					let progressOutput = '';
+
+					// 监听标准错误输出（FFmpeg的进度信息）
+					ffmpeg.stderr.on('data', (data) => {
+						const output = data.toString();
+						errorOutput += output;
+						progressOutput += output;
+
+						// 解析进度信息
+						const durationMatch = output.match(/Duration: (\d{2}):(\d{2}):(\d{2})\.(\d{2})/);
+						const timeMatch = output.match(/time=(\d{2}):(\d{2}):(\d{2})\.(\d{2})/);
+
+						if (durationMatch && timeMatch) {
+							const duration = this.parseTime(durationMatch);
+							const current = this.parseTime(timeMatch);
+							const progress = Math.min((current / duration) * 100, 100);
+							console.log(`分割处理进度: ${progress.toFixed(1)}%`);
+						}
+					});
+
+					ffmpeg.on('close', (code) => {
+						if (code === 0) {
+							// 检查生成的分割文件
+							for (let i = 0; i < segmentCount; i++) {
+								const segmentFile = path.join(dir, `${name}_${String(i).padStart(3, '0')}${ext}`);
+								if (fs.existsSync(segmentFile)) {
+									const stats = fs.statSync(segmentFile);
+									if (stats.size > 0) {
+										generatedFiles.push(segmentFile);
+									}
+								}
+							}
+
+							if (generatedFiles.length > 0) {
+								resolve({
+									success: true,
+									outputFile: generatedFiles[0],
+									outputFiles: generatedFiles,
+									message: `视频分割成功: 生成${generatedFiles.length}个文件 (每段${segmentDuration}秒)`
+								});
+							} else {
+								resolve({
+									success: false,
+									error: '未生成任何分割文件'
+								});
+							}
+						} else {
+							// 提取有用的错误信息
+							const errorLines = errorOutput.split('\n').filter(line =>
+								line.includes('Error') ||
+								line.includes('error') ||
+								line.includes('failed') ||
+								line.includes('Invalid')
+							);
+
+							const errorMsg = errorLines.length > 0
+								? errorLines.join('; ')
+								: `FFmpeg处理失败，退出码: ${code}`;
+
+							resolve({
+								success: false,
+								error: `视频分割失败: ${errorMsg}`
+							});
+						}
+					});
+
+					ffmpeg.on('error', (error) => {
+						resolve({
+							success: false,
+							error: `启动FFmpeg失败: ${error.message}`
+						});
 					});
 				}
-			});
 
-			ffmpeg.on('error', (error) => {
+			} catch (error) {
 				resolve({
 					success: false,
-					error: `启动FFmpeg失败: ${error.message}`
+					error: `视频分割处理失败: ${error.message}`
 				});
-			});
+			}
 		});
 	}
 

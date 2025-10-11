@@ -11,12 +11,52 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
     const [isProcessing, setIsProcessing] = useState(false);
     const [ffmpegAvailable, setFFmpegAvailable] = useState(null);
 
+    // 缓存键名
+    const CACHE_KEYS = {
+        INPUT_FOLDER: 'video_processor_input_folder',
+        OUTPUT_FOLDER: 'video_processor_output_folder'
+    };
+
     // 安全的日志调用方法
     const safeAddLog = (message, type = 'info') => {
         if (logMethods && logMethods.addLog) {
             logMethods.addLog(message, type);
         } else {
             console.log(`[日志] ${type.toUpperCase()}: ${message}`);
+        }
+    };
+
+    // 缓存文件夹路径
+    const saveFolderToCache = (folderType, folderPath) => {
+        try {
+            localStorage.setItem(CACHE_KEYS[folderType], folderPath);
+            console.log(`已缓存${folderType === 'INPUT_FOLDER' ? '输入' : '输出'}文件夹: ${folderPath}`);
+        } catch (error) {
+            console.warn('保存文件夹缓存失败:', error);
+        }
+    };
+
+    // 从缓存加载文件夹路径
+    const loadFolderFromCache = (folderType) => {
+        try {
+            const cachedPath = localStorage.getItem(CACHE_KEYS[folderType]);
+            if (cachedPath) {
+                console.log(`从缓存加载${folderType === 'INPUT_FOLDER' ? '输入' : '输出'}文件夹: ${cachedPath}`);
+                return cachedPath;
+            }
+        } catch (error) {
+            console.warn('加载文件夹缓存失败:', error);
+        }
+        return '';
+    };
+
+    // 清除文件夹缓存
+    const clearFolderCache = (folderType) => {
+        try {
+            localStorage.removeItem(CACHE_KEYS[folderType]);
+            console.log(`已清除${folderType === 'INPUT_FOLDER' ? '输入' : '输出'}文件夹缓存`);
+        } catch (error) {
+            console.warn('清除文件夹缓存失败:', error);
         }
     };
 

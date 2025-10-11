@@ -244,7 +244,10 @@ const WorkflowStep = ({
     return (
         <div className={`workflow-step fade-in ${isNewStep ? 'ring-2 ring-green-400 ring-opacity-50' : ''}`}>
             {/* 步骤头部 */}
-            <div className={`workflow-step-header ${isNewStep ? 'bg-gradient-to-r from-green-50 to-emerald-50' : ''}`}>
+            <div 
+                className={`workflow-step-header ${isNewStep ? 'bg-gradient-to-r from-green-50 to-emerald-50' : ''} cursor-pointer`}
+                onClick={() => setIsExpanded(!isExpanded)}
+            >
                 <div className="flex items-center justify-between">
                     <div className="flex items-center space-x-3">
                         <div className={`flex items-center justify-center w-10 h-10 text-white rounded-full font-bold text-lg shadow-lg ${
@@ -272,15 +275,15 @@ const WorkflowStep = ({
                         </div>
                     </div>
                     <div className="flex items-center space-x-2">
-                        <button
-                            onClick={() => setIsExpanded(!isExpanded)}
-                            className="p-2 text-gray-400 hover:text-gray-600 transition-colors rounded-lg hover:bg-gray-100"
-                        >
+                        <div className="p-2 text-gray-400 transition-colors rounded-lg">
                             <span className="text-lg">{isExpanded ? '▲' : '▼'}</span>
-                        </button>
+                        </div>
                         {canDelete && (
                             <button
-                                onClick={() => onDeleteStep(stepNumber)}
+                                onClick={(e) => {
+                                    e.stopPropagation(); // 阻止事件冒泡
+                                    onDeleteStep(stepNumber);
+                                }}
                                 className="p-2 text-red-400 hover:text-red-600 transition-colors rounded-lg hover:bg-red-50"
                             >
                                 <span className="text-lg">🗑️</span>
