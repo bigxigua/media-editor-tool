@@ -23,7 +23,10 @@
 		"dist": "npm run build && electron-builder --publish=never",
 		"pack:offline": "npm run build && electron-builder --publish=never --config.nsis.oneClick=false",
 		"pack:mac-offline": "npm run build && electron-builder --mac --publish=never",
-		"pack:win-offline": "npm run build && electron-builder --win --publish=never"
+		"pack:win-offline": "npm run build && electron-builder --win --publish=never",
+		"pack:win-optimized": "npm run build && electron-builder --win --config electron-builder-optimized.json",
+		"pack:win-minimal": "npm run build && electron-builder --config electron-builder-minimal.json",
+		"pack:mac-optimized": "npm run build && electron-builder --mac --config electron-builder-mac-optimized.json"
 	},
 	"keywords": [
 		"electron",
@@ -82,6 +85,9 @@
 			"!**/.DS_Store",
 			"!**/Thumbs.db"
 		],
+		"asarUnpack": [
+			"node_modules/ffmpeg-static/**/*"
+		],
 		"mac": {
 			"category": "public.app-category.video",
 			"target": [
@@ -107,7 +113,14 @@
 					"arch": ["x64", "ia32"]
 				}
 			],
-			"icon": "assets/icon.ico"
+			"icon": "assets/icon.ico",
+			"compression": "maximum",
+			"extraResources": [
+				{
+					"from": "assets/icon.ico",
+					"to": "icon.ico"
+				}
+			]
 		},
 		"linux": {
 			"target": [
