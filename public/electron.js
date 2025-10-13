@@ -35,12 +35,12 @@ class VideoProcessor {
 		if (this.ffmpegCommand) {
 			return this.ffmpegCommand;
 		}
-		
+
 		// 在Windows上，尝试不同的FFmpeg命令
-		const commands = process.platform === 'win32' 
-			? ['ffmpeg.exe', 'ffmpeg'] 
+		const commands = process.platform === 'win32'
+			? ['ffmpeg.exe', 'ffmpeg']
 			: ['ffmpeg'];
-		
+
 		// 默认返回第一个命令，实际使用时会在checkFFmpegAvailable中验证
 		return commands[0];
 	}
@@ -49,32 +49,32 @@ class VideoProcessor {
 	async checkFFmpegAvailable() {
 		return new Promise((resolve) => {
 			// 在Windows上，尝试不同的FFmpeg命令
-			const commands = process.platform === 'win32' 
-				? ['ffmpeg.exe', 'ffmpeg'] 
+			const commands = process.platform === 'win32'
+				? ['ffmpeg.exe', 'ffmpeg']
 				: ['ffmpeg'];
-			
+
 			let currentCommandIndex = 0;
-			
+
 			const tryNextCommand = () => {
 				if (currentCommandIndex >= commands.length) {
 					resolve(false);
 					return;
 				}
-				
+
 				const command = commands[currentCommandIndex];
 				console.log(`尝试检查FFmpeg: ${command}`);
-				
+
 				const ffmpeg = spawn(command, ['-version'], {
 					// 在Windows上设置shell选项可能有助于找到命令
 					shell: process.platform === 'win32'
 				});
-				
+
 				ffmpeg.on('error', (error) => {
 					console.log(`FFmpeg命令 ${command} 失败:`, error.message);
 					currentCommandIndex++;
 					tryNextCommand();
 				});
-				
+
 				ffmpeg.on('close', (code) => {
 					if (code === 0) {
 						console.log(`FFmpeg可用: ${command}`);
@@ -86,7 +86,7 @@ class VideoProcessor {
 						tryNextCommand();
 					}
 				});
-				
+
 				// 设置超时，避免长时间等待
 				setTimeout(() => {
 					ffmpeg.kill();
@@ -95,7 +95,7 @@ class VideoProcessor {
 					tryNextCommand();
 				}, 5000);
 			};
-			
+
 			tryNextCommand();
 		});
 	}
@@ -370,147 +370,213 @@ class VideoProcessor {
 
 	// 改变视频播放速度
 	async changeVideoSpeed(inputPath, outputPath, speed) {
-		return new Promise((resolve, reject) => {
-			// 限制速度范围，支持更广的范围
-			const clampedSpeed = Math.max(0.1, Math.min(10.0, speed));
+		return new Promise(async (resolve, reject) => {
+			try {
+				// 限制速度范围，支持更广的范围
+				const clampedSpeed = Math.max(0.1, Math.min(10.0, speed));
 
-			// 构建音频变速滤镜，处理atempo的限制（0.5-2.0）
-			let audioFilters = [];
-			
-			if (clampedSpeed >= 0.5 && clampedSpeed <= 2.0) {
-				// 在支持范围内，直接使用
-				audioFilters.push(`atempo=${clampedSpeed}`);
-			} else if (clampedSpeed < 0.5) {
-				// 对于很慢的速度，使用多个atempo串联
-				let remainingSpeed = clampedSpeed;
-				while (remainingSpeed < 0.5) {
-					audioFilters.push('atempo=0.5');
-					remainingSpeed *= 2;
+				// 先检测输入文件是否有音频流
+				const hasAudio = await this.checkAudioStream(inputPath);
+				console.log('输入文件是否有音频流:', hasAudio);
+
+				// 构建音频变速滤镜，处理atempo的限制（0.5-2.0）
+				let audioFilters = [];
+
+				// 只有在有音频流时才处理音频
+				if (hasAudio) {
+					if (clampedSpeed >= 0.5 && clampedSpeed <= 2.0) {
+						// 在支持范围内，直接使用
+						audioFilters.push(`atempo=${clampedSpeed}`);
+					} else if (clampedSpeed < 0.5) {
+						// 对于很慢的速度，使用多个atempo串联
+						let remainingSpeed = clampedSpeed;
+						while (remainingSpeed < 0.5) {
+							audioFilters.push('atempo=0.5');
+							remainingSpeed *= 2;
+						}
+						if (remainingSpeed !== 1.0) {
+							audioFilters.push(`atempo=${remainingSpeed}`);
+						}
+					} else {
+						// 对于很快的速度，使用多个atempo串联
+						let remainingSpeed = clampedSpeed;
+						while (remainingSpeed > 2.0) {
+							audioFilters.push('atempo=2.0');
+							remainingSpeed /= 2;
+						}
+						if (remainingSpeed !== 1.0) {
+							audioFilters.push(`atempo=${remainingSpeed}`);
+						}
+					}
 				}
-				if (remainingSpeed !== 1.0) {
-					audioFilters.push(`atempo=${remainingSpeed}`);
+
+				// 构建视频变速滤镜
+				const videoFilter = `setpts=${1 / clampedSpeed}*PTS`;
+
+				// 构建完整的滤镜链
+				let filterComplex;
+				const args = ['-i', inputPath];
+
+				if (audioFilters.length > 0 && hasAudio) {
+					// 有音频滤镜且有音频流：同时处理视频和音频
+					filterComplex = `[0:v]${videoFilter}[v];[0:a]${audioFilters.join(',')}[a]`;
+					args.push('-filter_complex', filterComplex);
+					args.push('-map', '[v]', '-map', '[a]');
+				} else if (hasAudio) {
+					// 只有视频滤镜但有音频流：只处理视频，音频直接复制
+					filterComplex = `[0:v]${videoFilter}[v]`;
+					args.push('-filter_complex', filterComplex);
+					args.push('-map', '[v]');
+					args.push('-c:a', 'copy');
+				} else {
+					// 没有音频流：只处理视频
+					filterComplex = `[0:v]${videoFilter}[v]`;
+					args.push('-filter_complex', filterComplex);
+					args.push('-map', '[v]');
 				}
-			} else {
-				// 对于很快的速度，使用多个atempo串联
-				let remainingSpeed = clampedSpeed;
-				while (remainingSpeed > 2.0) {
-					audioFilters.push('atempo=2.0');
-					remainingSpeed /= 2;
-				}
-				if (remainingSpeed !== 1.0) {
-					audioFilters.push(`atempo=${remainingSpeed}`);
-				}
+
+				// 添加编码参数
+				args.push(
+					'-c:v', 'libx264',
+					'-preset', 'medium',
+					'-crf', '23',
+					'-pix_fmt', 'yuv420p',
+					'-movflags', '+faststart',
+					'-y',
+					outputPath
+				);
+
+				const ffmpegCmd = this.getFFmpegCommand();
+
+				// 详细的参数日志
+				console.log('=== 视频变速处理参数 ===');
+				console.log('输入文件:', inputPath);
+				console.log('输出文件:', outputPath);
+				console.log('原始速度:', speed);
+				console.log('限制后速度:', clampedSpeed);
+				console.log('视频滤镜:', videoFilter);
+				console.log('音频滤镜:', audioFilters);
+				console.log('完整滤镜链:', filterComplex);
+				console.log('FFmpeg命令:', ffmpegCmd);
+				console.log('完整参数:', args);
+				console.log('FFmpeg完整命令:', ffmpegCmd, args.join(' '));
+				console.log('========================');
+
+				const ffmpeg = spawn(ffmpegCmd, args, {
+					shell: process.platform === 'win32'
+				});
+				let errorOutput = '';
+				let progressOutput = '';
+
+				// 监听标准错误输出（FFmpeg的进度信息）
+				ffmpeg.stderr.on('data', (data) => {
+					const output = data.toString();
+					errorOutput += output;
+					progressOutput += output;
+
+					// 实时输出FFmpeg日志
+					console.log('FFmpeg输出:', output.trim());
+
+					// 解析进度信息
+					const durationMatch = output.match(/Duration: (\d{2}):(\d{2}):(\d{2})\.(\d{2})/);
+					const timeMatch = output.match(/time=(\d{2}):(\d{2}):(\d{2})\.(\d{2})/);
+
+					if (durationMatch && timeMatch) {
+						const duration = this.parseTime(durationMatch);
+						const current = this.parseTime(timeMatch);
+						const progress = Math.min((current / duration) * 100, 100);
+						console.log(`变速处理进度: ${progress.toFixed(1)}%`);
+					}
+				});
+
+				ffmpeg.on('close', (code) => {
+					if (code === 0) {
+						// 检查输出文件是否真的存在
+						if (fs.existsSync(outputPath)) {
+							const stats = fs.statSync(outputPath);
+							if (stats.size > 0) {
+								resolve({
+									success: true,
+									outputFile: outputPath,
+									message: `视频变速成功: ${clampedSpeed}倍速 (${clampedSpeed < 1 ? '慢放' : '快放'})`
+								});
+							} else {
+								resolve({
+									success: false,
+									error: '输出文件为空'
+								});
+							}
+						} else {
+							resolve({
+								success: false,
+								error: '输出文件未生成'
+							});
+						}
+					} else {
+						// 提取有用的错误信息
+						const errorLines = errorOutput.split('\n').filter(line =>
+							line.includes('Error') ||
+							line.includes('error') ||
+							line.includes('failed') ||
+							line.includes('Invalid') ||
+							line.includes('No such filter')
+						);
+
+						const errorMsg = errorLines.length > 0
+							? errorLines.join('; ')
+							: `FFmpeg处理失败，退出码: ${code}`;
+
+						resolve({
+							success: false,
+							error: `视频变速失败: ${errorMsg}`
+						});
+					}
+				});
+
+				ffmpeg.on('error', (error) => {
+					resolve({
+						success: false,
+						error: `启动FFmpeg失败: ${error.message}`
+					});
+				});
+
+			} catch (error) {
+				resolve({
+					success: false,
+					error: `视频变速处理失败: ${error.message}`
+				});
 			}
+		});
+	}
 
-			// 构建视频变速滤镜
-			const videoFilter = `setpts=${1 / clampedSpeed}*PTS`;
-			
-			// 构建完整的滤镜链
-			const filterComplex = audioFilters.length > 0 
-				? `[0:v]${videoFilter}[v];[0:a]${audioFilters.join(',')}[a]`
-				: `[0:v]${videoFilter}[v]`;
-
+	// 检查输入文件是否有音频流
+	async checkAudioStream(inputPath) {
+		return new Promise((resolve, reject) => {
+			const ffmpegCmd = this.getFFmpegCommand();
 			const args = [
 				'-i', inputPath,
-				'-filter_complex', filterComplex,
-				'-map', '[v]'
+				'-f', 'null',
+				'-'
 			];
-
-			// 如果有音频滤镜，添加音频映射
-			if (audioFilters.length > 0) {
-				args.push('-map', '[a]');
-			} else {
-				// 如果没有音频滤镜，直接复制音频
-				args.push('-c:a', 'copy');
-			}
-
-			// 添加编码参数
-			args.push(
-				'-c:v', 'libx264',
-				'-preset', 'medium',
-				'-crf', '23',
-				'-pix_fmt', 'yuv420p',
-				'-movflags', '+faststart',
-				'-y',
-				outputPath
-			);
-
-			const ffmpegCmd = this.getFFmpegCommand();
-			console.log('FFmpeg变速命令:', ffmpegCmd, args.join(' '));
 
 			const ffmpeg = spawn(ffmpegCmd, args, {
 				shell: process.platform === 'win32'
 			});
 			let errorOutput = '';
-			let progressOutput = '';
 
-			// 监听标准错误输出（FFmpeg的进度信息）
 			ffmpeg.stderr.on('data', (data) => {
-				const output = data.toString();
-				errorOutput += output;
-				progressOutput += output;
-
-				// 解析进度信息
-				const durationMatch = output.match(/Duration: (\d{2}):(\d{2}):(\d{2})\.(\d{2})/);
-				const timeMatch = output.match(/time=(\d{2}):(\d{2}):(\d{2})\.(\d{2})/);
-
-				if (durationMatch && timeMatch) {
-					const duration = this.parseTime(durationMatch);
-					const current = this.parseTime(timeMatch);
-					const progress = Math.min((current / duration) * 100, 100);
-					console.log(`变速处理进度: ${progress.toFixed(1)}%`);
-				}
+				errorOutput += data.toString();
 			});
 
 			ffmpeg.on('close', (code) => {
-				if (code === 0) {
-					// 检查输出文件是否真的存在
-					if (fs.existsSync(outputPath)) {
-						const stats = fs.statSync(outputPath);
-						if (stats.size > 0) {
-							resolve({
-								success: true,
-								outputFile: outputPath,
-								message: `视频变速成功: ${clampedSpeed}倍速 (${clampedSpeed < 1 ? '慢放' : '快放'})`
-							});
-						} else {
-							resolve({
-								success: false,
-								error: '输出文件为空'
-							});
-						}
-					} else {
-						resolve({
-							success: false,
-							error: '输出文件未生成'
-						});
-					}
-				} else {
-					// 提取有用的错误信息
-					const errorLines = errorOutput.split('\n').filter(line =>
-						line.includes('Error') ||
-						line.includes('error') ||
-						line.includes('failed') ||
-						line.includes('Invalid') ||
-						line.includes('No such filter')
-					);
-
-					const errorMsg = errorLines.length > 0
-						? errorLines.join('; ')
-						: `FFmpeg处理失败，退出码: ${code}`;
-
-					resolve({
-						success: false,
-						error: `视频变速失败: ${errorMsg}`
-					});
-				}
+				// 从错误输出中检查是否有音频流
+				const hasAudio = errorOutput.includes('Stream #0:1') || errorOutput.includes('Audio:');
+				resolve(hasAudio);
 			});
 
 			ffmpeg.on('error', (error) => {
-				resolve({
-					success: false,
-					error: `启动FFmpeg失败: ${error.message}`
-				});
+				console.log('检查音频流失败:', error.message);
+				resolve(false); // 默认假设没有音频
 			});
 		});
 	}
@@ -566,7 +632,7 @@ class VideoProcessor {
 				// 如果输入视频时长大于等于目标时长，直接复制文件
 				if (inputDuration >= loopToSeconds) {
 					console.log('输入视频时长已满足要求，直接复制文件');
-					
+
 					// 使用FFmpeg截取到指定时长
 					const args = [
 						'-i', inputPath,
@@ -638,7 +704,7 @@ class VideoProcessor {
 
 				// 需要循环播放
 				console.log('需要循环播放视频');
-				
+
 				// 计算需要循环的次数
 				const loopCount = Math.ceil(loopToSeconds / inputDuration);
 				console.log(`需要循环 ${loopCount} 次`);
@@ -777,11 +843,11 @@ class VideoProcessor {
 				if (settings.splitType === 'quantity') {
 					// 按数量分割：使用filter_complex方法避免黑屏问题
 					console.log('使用按数量分割模式');
-					
+
 					for (let i = 0; i < segmentCount; i++) {
 						const startTime = i * segmentDuration;
 						const segmentFile = path.join(dir, `${name}_${String(i).padStart(3, '0')}${ext}`);
-						
+
 						// 使用filter_complex进行精确裁剪
 						const args = [
 							'-i', inputPath,
@@ -863,11 +929,11 @@ class VideoProcessor {
 				} else {
 					// 按时长分割：使用filter_complex方法确保精确时长
 					console.log('使用按时长分割模式');
-					
+
 					for (let i = 0; i < segmentCount; i++) {
 						const startTime = i * segmentDuration;
 						const segmentFile = path.join(dir, `${name}_${String(i).padStart(3, '0')}${ext}`);
-						
+
 						// 使用filter_complex进行精确裁剪
 						const args = [
 							'-i', inputPath,
@@ -1077,7 +1143,19 @@ function createWindow() {
 }
 
 // 当 Electron 完成初始化并准备创建浏览器窗口时调用此方法
-app.whenReady().then(createWindow);
+app.whenReady().then(async () => {
+	createWindow();
+	
+	// 应用启动后检测 FFmpeg 可用性
+	console.log('应用启动，开始检测 FFmpeg 可用性...');
+	const ffmpegAvailable = await videoProcessor.checkFFmpegAvailable();
+	console.log('FFmpeg 检测完成，可用性:', ffmpegAvailable);
+	
+	// 将检测结果发送到渲染进程
+	if (mainWindow && mainWindow.webContents) {
+		mainWindow.webContents.send('ffmpeg-status-update', { available: ffmpegAvailable });
+	}
+});
 
 // 当所有窗口都关闭时退出应用
 app.on('window-all-closed', () => {
@@ -1140,6 +1218,13 @@ Menu.setApplicationMenu(menu);
 
 // IPC通信处理
 ipcMain.handle('check-ffmpeg', async () => {
+	// 如果已经检测过，直接返回缓存的结果
+	if (videoProcessor.ffmpegCommand) {
+		return true; // 有缓存的命令说明 FFmpeg 可用
+	}
+	
+	// 如果没有缓存，进行检测（这种情况应该很少发生）
+	console.log('FFmpeg 状态未缓存，进行检测...');
 	return await videoProcessor.checkFFmpegAvailable();
 });
 
@@ -1244,7 +1329,7 @@ ipcMain.handle('delete-folder', async (event, folderPath) => {
 					fs.rmdirSync(path);
 				}
 			};
-			
+
 			deleteFolderRecursive(folderPath);
 			console.log(`已删除文件夹: ${folderPath}`);
 			return { success: true };

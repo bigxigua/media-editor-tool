@@ -41,6 +41,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('video-file-complete', (event, data) => callback(data));
   },
   
+  // 监听 FFmpeg 状态更新
+  onFFmpegStatusUpdate: (callback) => {
+    ipcRenderer.on('ffmpeg-status-update', (event, data) => callback(event, data));
+  },
+  
+  // 移除 FFmpeg 状态监听器
+  removeFFmpegStatusListener: (callback) => {
+    ipcRenderer.removeListener('ffmpeg-status-update', callback);
+  },
+  
   // 移除监听器
   removeAllListeners: (channel) => {
     ipcRenderer.removeAllListeners(channel);

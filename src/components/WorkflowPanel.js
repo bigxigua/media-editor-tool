@@ -280,6 +280,23 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
             }
         };
         checkFFmpeg();
+
+        // 监听 FFmpeg 状态更新
+        const handleFFmpegStatusUpdate = (event, data) => {
+            console.log('收到 FFmpeg 状态更新:', data);
+            setFFmpegAvailable(data.available);
+        };
+
+        if (window.electronAPI && window.electronAPI.onFFmpegStatusUpdate) {
+            window.electronAPI.onFFmpegStatusUpdate(handleFFmpegStatusUpdate);
+        }
+
+        // 清理监听器
+        return () => {
+            if (window.electronAPI && window.electronAPI.removeFFmpegStatusListener) {
+                window.electronAPI.removeFFmpegStatusListener(handleFFmpegStatusUpdate);
+            }
+        };
     }, []);
 
     // 添加新步骤
