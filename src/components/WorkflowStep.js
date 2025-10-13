@@ -90,11 +90,61 @@ const WorkflowStep = ({
                 );
 
             case 'videoSizeBitrate':
+                // 预设尺寸选项
+                const presetSizes = [
+                    { width: 720, height: 1280, label: '720×1280 (竖屏)', orientation: 'portrait' },
+                    { width: 1280, height: 720, label: '1280×720 (横屏)', orientation: 'landscape' },
+                    { width: 1080, height: 1920, label: '1080×1920 (竖屏)', orientation: 'portrait' },
+                    { width: 1920, height: 1080, label: '1920×1080 (横屏)', orientation: 'landscape' },
+                    { width: 1440, height: 2560, label: '1440×2560 (竖屏)', orientation: 'portrait' },
+                    { width: 2560, height: 1440, label: '2560×1440 (横屏)', orientation: 'landscape' }
+                ];
+
+                const selectPresetSize = (width, height) => {
+                    // 同时更新宽度和高度
+                    const newStep = {
+                        ...step,
+                        settings: {
+                            ...step.settings,
+                            customWidth: width.toString(),
+                            customHeight: height.toString()
+                        }
+                    };
+                    onUpdateStep(stepNumber, newStep);
+                };
+
                 return (
                     <div className="form-group">
                         <div className="space-y-4">
                             <div>
                                 <label className="form-label">📐 输出尺寸</label>
+                                
+                                {/* 预设尺寸选择 */}
+                                <div className="mb-4">
+                                    <div className="text-sm text-gray-600 mb-2">常用尺寸：</div>
+                                    <div className="grid grid-cols-2 gap-2">
+                                        {presetSizes.map((preset, index) => (
+                                            <button
+                                                key={index}
+                                                onClick={() => selectPresetSize(preset.width, preset.height)}
+                                                className={`p-2 text-xs rounded-lg border transition-all ${
+                                                    step.settings.customWidth === preset.width.toString() && 
+                                                    step.settings.customHeight === preset.height.toString()
+                                                        ? 'bg-blue-100 border-blue-300 text-blue-700'
+                                                        : 'bg-gray-50 border-gray-200 text-gray-700 hover:bg-gray-100'
+                                                }`}
+                                            >
+                                                <div className="font-medium">{preset.width}×{preset.height}</div>
+                                                <div className="text-xs opacity-75">
+                                                    {preset.orientation === 'portrait' ? '📱' : '🖥️'} {preset.orientation === 'portrait' ? '竖屏' : '横屏'}
+                                                </div>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                {/* 自定义尺寸输入 */}
+                                <div className="text-sm text-gray-600 mb-2">自定义尺寸：</div>
                                 <div className="input-group">
                                     <input
                                         type="number"
