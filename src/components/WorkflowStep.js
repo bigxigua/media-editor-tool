@@ -1,15 +1,15 @@
 import React, { useState } from 'react';
 
-const WorkflowStep = ({ 
-    stepNumber, 
-    step, 
-    onUpdateStep, 
-    onDeleteStep, 
+const WorkflowStep = ({
+    stepNumber,
+    step,
+    onUpdateStep,
+    onDeleteStep,
     isLastStep,
     canDelete,
     isNewStep = false
 }) => {
-    const [isExpanded, setIsExpanded] = useState(isNewStep || false);
+    const [isExpanded, setIsExpanded] = useState(isNewStep || stepNumber === 1);
 
     const processTypes = [
         { id: 'videoCropping', label: '视频裁剪', icon: '✂️' },
@@ -27,6 +27,16 @@ const WorkflowStep = ({
             defaultSettings = {
                 splitType: 'quantity',  // 默认按数量分割
                 segmentValue: '3'       // 默认分成3段
+            };
+        } else if (typeId === 'videoSizeBitrate') {
+            defaultSettings = {
+                customWidth: '1080',     // 默认宽度
+                customHeight: '1920',    // 默认高度
+                videoBitrate: '1500'     // 默认视频码率
+            };
+        } else if (typeId === 'videoCropping') {
+            defaultSettings = {
+                deleteBefore: '1'        // 默认删除前1秒
             };
         }
         
@@ -88,18 +98,20 @@ const WorkflowStep = ({
                                 <div className="input-group">
                                     <input
                                         type="number"
-                                        value={step.settings.customWidth || '1080'}
+                                        value={step.settings.customWidth ?? ''}
                                         onChange={(e) => updateSetting('customWidth', e.target.value)}
                                         className="form-input-small"
                                         min="1"
+                                        placeholder="1080"
                                     />
                                     <span className="input-group-unit">×</span>
                                     <input
                                         type="number"
-                                        value={step.settings.customHeight || '1920'}
+                                        value={step.settings.customHeight ?? ''}
                                         onChange={(e) => updateSetting('customHeight', e.target.value)}
                                         className="form-input-small"
                                         min="1"
+                                        placeholder="1920"
                                     />
                                 </div>
                             </div>
@@ -107,10 +119,11 @@ const WorkflowStep = ({
                                 <label className="input-group-label">🎥 视频码率</label>
                                 <input
                                     type="number"
-                                    value={step.settings.videoBitrate || '1500'}
+                                    value={step.settings.videoBitrate ?? ''}
                                     onChange={(e) => updateSetting('videoBitrate', e.target.value)}
                                     className="form-input-small"
                                     min="100"
+                                    placeholder="1500"
                                 />
                                 <span className="input-group-unit">Kbps</span>
                             </div>
@@ -131,10 +144,11 @@ const WorkflowStep = ({
                                     <label className="input-group-label">🎵 音频码率</label>
                                     <input
                                         type="number"
-                                        value={step.settings.audioBitrate || '128'}
+                                        value={step.settings.audioBitrate ?? ''}
                                         onChange={(e) => updateSetting('audioBitrate', e.target.value)}
                                         className="form-input-small"
                                         min="64"
+                                        placeholder="128"
                                     />
                                     <span className="input-group-unit">Kbps</span>
                                 </div>
@@ -153,9 +167,10 @@ const WorkflowStep = ({
                                 step="0.1"
                                 min="0.1"
                                 max="3"
-                                value={step.settings.multiplier || '1.1'}
+                                value={step.settings.multiplier ?? ''}
                                 onChange={(e) => updateSetting('multiplier', e.target.value)}
                                 className="form-input-small"
+                                placeholder="1.1"
                             />
                             <span className="input-group-unit">倍 (0.1~3)</span>
                         </div>
@@ -172,10 +187,11 @@ const WorkflowStep = ({
                             <label className="input-group-label">🔄 循环至</label>
                             <input
                                 type="number"
-                                value={step.settings.loopToSeconds || '20'}
+                                value={step.settings.loopToSeconds ?? ''}
                                 onChange={(e) => updateSetting('loopToSeconds', e.target.value)}
                                 className="form-input-small"
                                 min="1"
+                                placeholder="20"
                             />
                             <span className="input-group-unit">秒</span>
                         </div>
@@ -237,7 +253,7 @@ const WorkflowStep = ({
                             </div>
                             <div className="text-xs text-gray-500 mt-2">
                                 💡 提示：{(step.settings.splitType === 'quantity' || step.settings.splitType === undefined)
-                                    ? '视频将被平均分割成指定数量的片段' 
+                                    ? '视频将被平均分割成指定数量的片段'
                                     : '视频将按指定时长分割成多个片段'}
                             </div>
                         </div>
@@ -254,17 +270,16 @@ const WorkflowStep = ({
     return (
         <div className={`workflow-step fade-in ${isNewStep ? 'ring-2 ring-green-400 ring-opacity-50' : ''}`}>
             {/* 步骤头部 */}
-            <div 
+            <div
                 className={`workflow-step-header ${isNewStep ? 'bg-gradient-to-r from-green-50 to-emerald-50' : ''} cursor-pointer`}
                 onClick={() => setIsExpanded(!isExpanded)}
             >
                 <div className="flex items-center justify-between">
                     <div className="flex items-center space-x-3">
-                        <div className={`flex items-center justify-center w-10 h-10 text-white rounded-full font-bold text-lg shadow-lg ${
-                            isNewStep 
-                                ? 'bg-gradient-to-r from-green-500 to-emerald-500 animate-pulse' 
+                        <div className={`flex items-center justify-center w-10 h-10 text-white rounded-full font-bold text-lg shadow-lg ${isNewStep
+                                ? 'bg-gradient-to-r from-green-500 to-emerald-500 animate-pulse'
                                 : 'bg-gradient-to-r from-blue-500 to-indigo-500'
-                        }`}>
+                            }`}>
                             {stepNumber}
                         </div>
                         <div>
@@ -279,8 +294,8 @@ const WorkflowStep = ({
                                 )}
                             </h3>
                             <p className="text-sm text-gray-600">
-                                {isNewStep ? '🆕 新步骤 - 请选择处理类型' : 
-                                 selectedProcessType ? '已配置' : '请选择要执行的处理操作'}
+                                {isNewStep ? '🆕 新步骤 - 请选择处理类型' :
+                                    selectedProcessType ? '已配置' : '请选择要执行的处理操作'}
                             </p>
                         </div>
                     </div>
@@ -316,9 +331,8 @@ const WorkflowStep = ({
                                 <button
                                     key={type.id}
                                     onClick={() => updateStepType(type.id)}
-                                    className={`process-type-btn ${
-                                        step.type === type.id ? 'active' : 'inactive'
-                                    }`}
+                                    className={`process-type-btn ${step.type === type.id ? 'active' : 'inactive'
+                                        }`}
                                 >
                                     <div className="flex items-center space-x-3">
                                         <span className="text-2xl">{type.icon}</span>

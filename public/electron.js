@@ -27,18 +27,76 @@ process.on('unhandledRejection', (reason, promise) => {
 class VideoProcessor {
 	constructor() {
 		this.supportedFormats = ['.mp4', '.avi', '.mov', '.mkv', '.flv', '.wmv', '.webm'];
+		this.ffmpegCommand = null; // 缓存找到的FFmpeg命令
+	}
+
+	// 获取FFmpeg命令
+	getFFmpegCommand() {
+		if (this.ffmpegCommand) {
+			return this.ffmpegCommand;
+		}
+		
+		// 在Windows上，尝试不同的FFmpeg命令
+		const commands = process.platform === 'win32' 
+			? ['ffmpeg.exe', 'ffmpeg'] 
+			: ['ffmpeg'];
+		
+		// 默认返回第一个命令，实际使用时会在checkFFmpegAvailable中验证
+		return commands[0];
 	}
 
 	// 检查FFmpeg是否可用
 	async checkFFmpegAvailable() {
 		return new Promise((resolve) => {
-			const ffmpeg = spawn('ffmpeg', ['-version']);
-			ffmpeg.on('error', () => {
-				resolve(false);
-			});
-			ffmpeg.on('close', (code) => {
-				resolve(code === 0);
-			});
+			// 在Windows上，尝试不同的FFmpeg命令
+			const commands = process.platform === 'win32' 
+				? ['ffmpeg.exe', 'ffmpeg'] 
+				: ['ffmpeg'];
+			
+			let currentCommandIndex = 0;
+			
+			const tryNextCommand = () => {
+				if (currentCommandIndex >= commands.length) {
+					resolve(false);
+					return;
+				}
+				
+				const command = commands[currentCommandIndex];
+				console.log(`尝试检查FFmpeg: ${command}`);
+				
+				const ffmpeg = spawn(command, ['-version'], {
+					// 在Windows上设置shell选项可能有助于找到命令
+					shell: process.platform === 'win32'
+				});
+				
+				ffmpeg.on('error', (error) => {
+					console.log(`FFmpeg命令 ${command} 失败:`, error.message);
+					currentCommandIndex++;
+					tryNextCommand();
+				});
+				
+				ffmpeg.on('close', (code) => {
+					if (code === 0) {
+						console.log(`FFmpeg可用: ${command}`);
+						this.ffmpegCommand = command; // 缓存找到的命令
+						resolve(true);
+					} else {
+						console.log(`FFmpeg命令 ${command} 退出码: ${code}`);
+						currentCommandIndex++;
+						tryNextCommand();
+					}
+				});
+				
+				// 设置超时，避免长时间等待
+				setTimeout(() => {
+					ffmpeg.kill();
+					console.log(`FFmpeg命令 ${command} 超时`);
+					currentCommandIndex++;
+					tryNextCommand();
+				}, 5000);
+			};
+			
+			tryNextCommand();
 		});
 	}
 
@@ -120,9 +178,12 @@ class VideoProcessor {
 
 			args.push('-y', outputPath);
 
-			console.log('FFmpeg裁剪命令:', 'ffmpeg', args.join(' '));
+			const ffmpegCmd = this.getFFmpegCommand();
+			console.log('FFmpeg裁剪命令:', ffmpegCmd, args.join(' '));
 
-			const ffmpeg = spawn('ffmpeg', args);
+			const ffmpeg = spawn(ffmpegCmd, args, {
+				shell: process.platform === 'win32'
+			});
 			let errorOutput = '';
 
 			ffmpeg.stderr.on('data', (data) => {
@@ -228,9 +289,12 @@ class VideoProcessor {
 				outputPath
 			);
 
-			console.log('FFmpeg命令:', 'ffmpeg', args.join(' '));
+			const ffmpegCmd = this.getFFmpegCommand();
+			console.log('FFmpeg命令:', ffmpegCmd, args.join(' '));
 
-			const ffmpeg = spawn('ffmpeg', args);
+			const ffmpeg = spawn(ffmpegCmd, args, {
+				shell: process.platform === 'win32'
+			});
 			let errorOutput = '';
 			let progressOutput = '';
 
@@ -371,9 +435,12 @@ class VideoProcessor {
 				outputPath
 			);
 
-			console.log('FFmpeg变速命令:', 'ffmpeg', args.join(' '));
+			const ffmpegCmd = this.getFFmpegCommand();
+			console.log('FFmpeg变速命令:', ffmpegCmd, args.join(' '));
 
-			const ffmpeg = spawn('ffmpeg', args);
+			const ffmpeg = spawn(ffmpegCmd, args, {
+				shell: process.platform === 'win32'
+			});
 			let errorOutput = '';
 			let progressOutput = '';
 
@@ -457,7 +524,10 @@ class VideoProcessor {
 				'-'
 			];
 
-			const ffmpeg = spawn('ffmpeg', args);
+			const ffmpegCmd = this.getFFmpegCommand();
+			const ffmpeg = spawn(ffmpegCmd, args, {
+				shell: process.platform === 'win32'
+			});
 			let errorOutput = '';
 
 			ffmpeg.stderr.on('data', (data) => {
@@ -506,7 +576,10 @@ class VideoProcessor {
 						outputPath
 					];
 
-					const ffmpeg = spawn('ffmpeg', args);
+					const ffmpegCmd = this.getFFmpegCommand();
+					const ffmpeg = spawn(ffmpegCmd, args, {
+						shell: process.platform === 'win32'
+					});
 					let errorOutput = '';
 
 					ffmpeg.stderr.on('data', (data) => {
@@ -584,9 +657,12 @@ class VideoProcessor {
 					outputPath
 				];
 
-				console.log('FFmpeg循环命令:', 'ffmpeg', args.join(' '));
+				const ffmpegCmd = this.getFFmpegCommand();
+				console.log('FFmpeg循环命令:', ffmpegCmd, args.join(' '));
 
-				const ffmpeg = spawn('ffmpeg', args);
+				const ffmpeg = spawn(ffmpegCmd, args, {
+					shell: process.platform === 'win32'
+				});
 				let errorOutput = '';
 				let progressOutput = '';
 
@@ -726,7 +802,10 @@ class VideoProcessor {
 
 						// 等待当前片段处理完成
 						await new Promise((segmentResolve, segmentReject) => {
-							const ffmpeg = spawn('ffmpeg', args);
+							const ffmpegCmd = this.getFFmpegCommand();
+							const ffmpeg = spawn(ffmpegCmd, args, {
+								shell: process.platform === 'win32'
+							});
 							let errorOutput = '';
 
 							ffmpeg.stderr.on('data', (data) => {
@@ -809,7 +888,10 @@ class VideoProcessor {
 
 						// 等待当前片段处理完成
 						await new Promise((segmentResolve, segmentReject) => {
-							const ffmpeg = spawn('ffmpeg', args);
+							const ffmpegCmd = this.getFFmpegCommand();
+							const ffmpeg = spawn(ffmpegCmd, args, {
+								shell: process.platform === 'win32'
+							});
 							let errorOutput = '';
 
 							ffmpeg.stderr.on('data', (data) => {
@@ -1172,6 +1254,22 @@ ipcMain.handle('delete-folder', async (event, folderPath) => {
 		}
 	} catch (error) {
 		console.error('删除文件夹失败:', error);
+		return {
+			success: false,
+			error: error.message
+		};
+	}
+});
+
+ipcMain.handle('ensure-directory-exists', async (event, folderPath) => {
+	try {
+		if (!fs.existsSync(folderPath)) {
+			fs.mkdirSync(folderPath, { recursive: true });
+			console.log(`已创建目录: ${folderPath}`);
+		}
+		return { success: true };
+	} catch (error) {
+		console.error('创建目录失败:', error);
 		return {
 			success: false,
 			error: error.message

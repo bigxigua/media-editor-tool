@@ -75,12 +75,16 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
             safeAddLog(`最终输出文件夹: ${outputFolder}`, 'info');
             
             // 按工作流步骤串行处理视频
+            let validStepsCount = 0;
             for (let stepIndex = 0; stepIndex < workflowSteps.length; stepIndex++) {
                 const step = workflowSteps[stepIndex];
                 
                 if (!step.type) {
+                    safeAddLog(`跳过步骤 ${stepIndex + 1}: 未配置处理类型`, 'warning');
                     continue; // 跳过未配置的步骤
                 }
+                
+                validStepsCount++;
                 
                 // 确定当前步骤的输出文件夹
                 let currentOutputFolder;
@@ -101,6 +105,23 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
                 safeAddLog(`输出文件夹: ${currentOutputFolder}`, 'info');
                 safeAddLog(`输入文件: ${currentInputFile}`, 'info');
                 safeAddLog(`输出文件: ${stepOutputFile}`, 'info');
+                
+                // 确保输出目录存在
+                try {
+                    if (window.electronAPI && window.electronAPI.ensureDirectoryExists) {
+                        await window.electronAPI.ensureDirectoryExists(currentOutputFolder);
+                        safeAddLog(`已确保输出目录存在: ${currentOutputFolder}`, 'info');
+                    } else {
+                        safeAddLog(`警告: 无法确保输出目录存在，可能处理失败`, 'warning');
+                    }
+                } catch (dirError) {
+                    const errorMsg = `创建输出目录失败: ${dirError.message}`;
+                    safeAddLog(errorMsg, 'error');
+                    return {
+                        success: false,
+                        error: errorMsg
+                    };
+                }
                 
                 // 根据步骤类型处理视频
                 const stepResult = await processVideoStep(currentInputFile, stepOutputFile, step, stepIndex);
@@ -136,7 +157,17 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
                 safeAddLog(`步骤 ${stepIndex + 1} 完成，下一步输入文件夹: ${currentInputFolder}`, 'info');
             }
             
-            safeAddLog(`处理完成，最终输出文件夹: ${outputFolder}`, 'success');
+            // 检查是否有有效步骤被执行
+            if (validStepsCount === 0) {
+                const errorMsg = `文件 ${fileName} 没有有效的处理步骤，所有步骤都未配置`;
+                safeAddLog(errorMsg, 'error');
+                return {
+                    success: false,
+                    error: errorMsg
+                };
+            }
+            
+            safeAddLog(`处理完成，共执行了 ${validStepsCount} 个有效步骤，最终输出文件夹: ${outputFolder}`, 'success');
             
             return {
                 success: true,

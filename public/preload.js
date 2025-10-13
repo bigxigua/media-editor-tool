@@ -28,6 +28,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // 删除文件夹
   deleteFolder: (folderPath) => ipcRenderer.invoke('delete-folder', folderPath),
   
+  // 确保目录存在
+  ensureDirectoryExists: (folderPath) => ipcRenderer.invoke('ensure-directory-exists', folderPath),
+  
   // 监听视频处理进度
   onVideoProcessingProgress: (callback) => {
     ipcRenderer.on('video-processing-progress', (event, progress) => callback(progress));
