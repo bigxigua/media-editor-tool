@@ -19,6 +19,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   processVideoFile: (inputPath, outputPath, processType, settings) => 
     ipcRenderer.invoke('process-video-file', inputPath, outputPath, processType, settings),
   
+  // 打开文件夹
+  openFolder: (folderPath) => ipcRenderer.invoke('open-folder', folderPath),
+  
+  // 删除文件
+  deleteFile: (filePath) => ipcRenderer.invoke('delete-file', filePath),
+  
+  // 删除文件夹
+  deleteFolder: (folderPath) => ipcRenderer.invoke('delete-folder', folderPath),
+  
   // 监听视频处理进度
   onVideoProcessingProgress: (callback) => {
     ipcRenderer.on('video-processing-progress', (event, progress) => callback(progress));

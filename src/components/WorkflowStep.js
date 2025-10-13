@@ -20,7 +20,17 @@ const WorkflowStep = ({
     ];
 
     const updateStepType = (typeId) => {
-        const newStep = { ...step, type: typeId, settings: {} };
+        let defaultSettings = {};
+        
+        // 为特定类型设置默认值
+        if (typeId === 'videoSplit') {
+            defaultSettings = {
+                splitType: 'quantity',  // 默认按数量分割
+                segmentValue: '3'       // 默认分成3段
+            };
+        }
+        
+        const newStep = { ...step, type: typeId, settings: defaultSettings };
         onUpdateStep(stepNumber, newStep);
     };
 
@@ -187,7 +197,7 @@ const WorkflowStep = ({
                                             type="radio"
                                             id={`split-quantity-${stepNumber}`}
                                             name={`split-type-${stepNumber}`}
-                                            checked={step.settings.splitType === 'quantity'}
+                                            checked={step.settings.splitType === 'quantity' || step.settings.splitType === undefined}
                                             onChange={() => updateSetting('splitType', 'quantity')}
                                             className="radio-input"
                                         />
@@ -212,21 +222,21 @@ const WorkflowStep = ({
                             </div>
                             <div className="input-group">
                                 <label className="input-group-label">
-                                    {step.settings.splitType === 'quantity' ? '📊 分段数量' : '⏱️ 每段时长'}
+                                    {(step.settings.splitType === 'quantity' || step.settings.splitType === undefined) ? '📊 分段数量' : '⏱️ 每段时长'}
                                 </label>
                                 <input
                                     type="text"
                                     value={step.settings.segmentValue || ''}
                                     onChange={(e) => updateSetting('segmentValue', e.target.value)}
                                     className="form-input-medium"
-                                    placeholder={step.settings.splitType === 'quantity' ? '例如：3' : '例如：30'}
+                                    placeholder={(step.settings.splitType === 'quantity' || step.settings.splitType === undefined) ? '例如：3' : '例如：30'}
                                 />
                                 <span className="input-group-unit">
-                                    {step.settings.splitType === 'quantity' ? '段' : '秒'}
+                                    {(step.settings.splitType === 'quantity' || step.settings.splitType === undefined) ? '段' : '秒'}
                                 </span>
                             </div>
                             <div className="text-xs text-gray-500 mt-2">
-                                💡 提示：{step.settings.splitType === 'quantity' 
+                                💡 提示：{(step.settings.splitType === 'quantity' || step.settings.splitType === undefined)
                                     ? '视频将被平均分割成指定数量的片段' 
                                     : '视频将按指定时长分割成多个片段'}
                             </div>

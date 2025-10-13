@@ -10,6 +10,7 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
     const [outputFolder, setOutputFolder] = useState('');
     const [isProcessing, setIsProcessing] = useState(false);
     const [ffmpegAvailable, setFFmpegAvailable] = useState(null);
+    const [processingComplete, setProcessingComplete] = useState(false);
 
     // 缓存键名
     const CACHE_KEYS = {
@@ -63,10 +64,17 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
     // 处理单个视频文件
     const processVideoFile = async (fileName, inputFolder, outputFolder, workflowSteps) => {
         try {
-            let currentInputFile = `${inputFolder}/${fileName}`;
-            let currentOutputFile = `${outputFolder}/${fileName}`;
+            let currentInputFolder = inputFolder;
+            let currentInputFile = `${currentInputFolder}/${fileName}`;
+            const lastDotIndex = fileName.lastIndexOf('.');
+            const baseName = lastDotIndex > 0 ? fileName.substring(0, lastDotIndex) : fileName;
+            const ext = lastDotIndex > 0 ? fileName.substring(lastDotIndex) : '';
             
-            // 按工作流步骤处理视频
+            safeAddLog(`开始处理文件: ${fileName}`, 'info');
+            safeAddLog(`初始输入文件夹: ${currentInputFolder}`, 'info');
+            safeAddLog(`最终输出文件夹: ${outputFolder}`, 'info');
+            
+            // 按工作流步骤串行处理视频
             for (let stepIndex = 0; stepIndex < workflowSteps.length; stepIndex++) {
                 const step = workflowSteps[stepIndex];
                 
@@ -74,34 +82,73 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
                     continue; // 跳过未配置的步骤
                 }
                 
-                // 如果不是第一步，使用上一步的输出作为当前输入
-                if (stepIndex > 0) {
-                    currentInputFile = currentOutputFile;
+                // 确定当前步骤的输出文件夹
+                let currentOutputFolder;
+                if (stepIndex === workflowSteps.length - 1) {
+                    // 最后一步，输出到最终输出文件夹
+                    currentOutputFolder = outputFolder;
+                } else {
+                    // 中间步骤，创建临时文件夹
+                    currentOutputFolder = `${outputFolder}/temp_step_${stepIndex + 1}`;
                 }
                 
+                // 当前步骤的输入和输出文件
+                currentInputFile = `${currentInputFolder}/${fileName}`;
+                const stepOutputFile = `${currentOutputFolder}/${fileName}`;
+                
+                safeAddLog(`执行步骤 ${stepIndex + 1}: ${step.type}`, 'info');
+                safeAddLog(`输入文件夹: ${currentInputFolder}`, 'info');
+                safeAddLog(`输出文件夹: ${currentOutputFolder}`, 'info');
+                safeAddLog(`输入文件: ${currentInputFile}`, 'info');
+                safeAddLog(`输出文件: ${stepOutputFile}`, 'info');
+                
                 // 根据步骤类型处理视频
-                const stepResult = await processVideoStep(currentInputFile, currentOutputFile, step, stepIndex);
+                const stepResult = await processVideoStep(currentInputFile, stepOutputFile, step, stepIndex);
                 
                 if (!stepResult.success) {
+                    const errorMsg = `步骤 ${stepIndex + 1} (${step.type}) 处理失败: ${stepResult.error}`;
+                    safeAddLog(errorMsg, 'error');
                     return {
                         success: false,
-                        error: `步骤 ${stepIndex + 1} 处理失败: ${stepResult.error}`
+                        error: errorMsg
                     };
                 }
                 
-                // 更新输出文件路径（为下一步准备）
-                currentOutputFile = stepResult.outputFile;
+                safeAddLog(`✅ 步骤 ${stepIndex + 1} 完成`, 'success');
+                safeAddLog(`步骤 ${stepIndex + 1} 输出文件: ${stepResult.outputFile || stepOutputFile}`, 'info');
+                
+                // 如果不是最后一步，清理上一步的临时文件夹
+                if (stepIndex > 0) {
+                    const previousTempFolder = `${outputFolder}/temp_step_${stepIndex}`;
+                    try {
+                        // 调用Electron API删除临时文件夹
+                        if (window.electronAPI && window.electronAPI.deleteFolder) {
+                            await window.electronAPI.deleteFolder(previousTempFolder);
+                            safeAddLog(`已清理临时文件夹: ${previousTempFolder}`, 'info');
+                        }
+                    } catch (deleteError) {
+                        safeAddLog(`清理临时文件夹失败: ${deleteError.message}`, 'warning');
+                    }
+                }
+                
+                // 更新输入文件夹为当前步骤的输出文件夹
+                currentInputFolder = currentOutputFolder;
+                safeAddLog(`步骤 ${stepIndex + 1} 完成，下一步输入文件夹: ${currentInputFolder}`, 'info');
             }
+            
+            safeAddLog(`处理完成，最终输出文件夹: ${outputFolder}`, 'success');
             
             return {
                 success: true,
-                outputFile: currentOutputFile
+                outputFile: `${outputFolder}/${fileName}`
             };
             
         } catch (error) {
+            const errorMsg = `处理文件 ${fileName} 时发生错误: ${error.message}`;
+            safeAddLog(errorMsg, 'error');
             return {
                 success: false,
-                error: error.message
+                error: errorMsg
             };
         }
     };
@@ -178,8 +225,20 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
         }
     };
 
-    // 检查FFmpeg可用性
+    // 初始化：加载缓存的文件夹路径和检查FFmpeg
     useEffect(() => {
+        // 加载缓存的文件夹路径
+        const cachedInputFolder = loadFolderFromCache('INPUT_FOLDER');
+        const cachedOutputFolder = loadFolderFromCache('OUTPUT_FOLDER');
+        
+        if (cachedInputFolder) {
+            setInputFolder(cachedInputFolder);
+        }
+        if (cachedOutputFolder) {
+            setOutputFolder(cachedOutputFolder);
+        }
+
+        // 检查FFmpeg可用性
         const checkFFmpeg = async () => {
             console.log('FFmpeg可用性:', window.electronAPI);
             if (window.electronAPI) {
@@ -227,6 +286,8 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
         const folder = await window.electronAPI.selectDirectory();
         if (folder) {
             setInputFolder(folder);
+            saveFolderToCache('INPUT_FOLDER', folder);
+            safeAddLog(`已选择输入文件夹: ${folder}`, 'info');
         }
     };
 
@@ -239,6 +300,49 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
         const folder = await window.electronAPI.selectDirectory();
         if (folder) {
             setOutputFolder(folder);
+            saveFolderToCache('OUTPUT_FOLDER', folder);
+            safeAddLog(`已选择输出文件夹: ${folder}`, 'info');
+        }
+    };
+
+    // 清除输入文件夹缓存
+    const clearInputFolder = () => {
+        setInputFolder('');
+        clearFolderCache('INPUT_FOLDER');
+        safeAddLog('已清除输入文件夹', 'info');
+    };
+
+    // 清除输出文件夹缓存
+    const clearOutputFolder = () => {
+        setOutputFolder('');
+        clearFolderCache('OUTPUT_FOLDER');
+        safeAddLog('已清除输出文件夹', 'info');
+    };
+
+    // 打开输出文件夹
+    const openOutputFolder = async () => {
+        if (!outputFolder) {
+            alert('请先选择输出文件夹');
+            return;
+        }
+
+        if (!window.electronAPI) {
+            alert('应用API不可用，请重新启动应用');
+            return;
+        }
+
+        try {
+            const result = await window.electronAPI.openFolder(outputFolder);
+            if (result.success) {
+                safeAddLog(`已打开输出文件夹: ${outputFolder}`, 'info');
+            } else {
+                safeAddLog(`打开输出文件夹失败: ${result.error}`, 'error');
+                alert(`打开输出文件夹失败: ${result.error}`);
+            }
+        } catch (error) {
+            const errorMsg = `打开输出文件夹时发生错误: ${error.message}`;
+            safeAddLog(errorMsg, 'error');
+            alert(errorMsg);
         }
     };
 
@@ -273,6 +377,7 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
         }
 
         setIsProcessing(true);
+        setProcessingComplete(false);
         if (onProcessingStart) {
             onProcessingStart();
         }
@@ -281,6 +386,14 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
         safeAddLog(`开始处理工作流，共 ${workflowSteps.length} 个步骤`, 'info');
         safeAddLog(`输入文件夹: ${inputFolder}`, 'info');
         safeAddLog(`输出文件夹: ${outputFolder}`, 'info');
+        
+        // 调试：显示工作流步骤详情
+        workflowSteps.forEach((step, index) => {
+            safeAddLog(`步骤 ${index + 1}: ${step.type || '未配置'}`, 'info');
+            if (step.settings) {
+                safeAddLog(`步骤 ${index + 1} 设置: ${JSON.stringify(step.settings)}`, 'info');
+            }
+        });
 
         try {
             // 读取输入文件夹下的实际视频文件
@@ -293,6 +406,7 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
                 const errorMsg = '输入文件夹中没有找到视频文件';
                 safeAddLog(errorMsg, 'warning');
                 alert(errorMsg);
+                setIsProcessing(false);
                 return;
             }
             
@@ -363,6 +477,9 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
             const successCount = results.filter(r => r.success).length;
             const message = `处理完成！成功处理 ${successCount}/${results.length} 个文件`;
             alert(message);
+            
+            // 设置处理完成状态
+            setProcessingComplete(true);
 
         } catch (error) {
             const errorMsg = `处理失败: ${error.message}`;
@@ -388,10 +505,17 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
                 {/* 文件夹选择 */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div className="space-y-3">
-                        <label className="block text-sm font-semibold text-gray-700">
-                            📁 输入文件夹
-                        </label>
-                        <div className="flex items-center space-x-3">
+                        <div className="flex items-center justify-between">
+                            <label className="block text-sm font-semibold text-gray-700">
+                                📁 输入文件夹
+                            </label>
+                            {inputFolder && (
+                                <span className="text-xs text-green-600 bg-green-50 px-2 py-1 rounded-full">
+                                    💾 已缓存
+                                </span>
+                            )}
+                        </div>
+                        <div className="flex items-center space-x-2">
                             <input
                                 type="text"
                                 value={inputFolder}
@@ -401,17 +525,33 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
                             />
                             <button
                                 onClick={selectInputFolder}
-                                className="btn-primary px-6 py-3"
+                                className="btn-primary px-4 py-2 text-sm"
                             >
                                 选择
                             </button>
+                            {inputFolder && (
+                                <button
+                                    onClick={clearInputFolder}
+                                    className="btn-secondary px-3 py-2 text-sm text-red-600 hover:bg-red-50"
+                                    title="清除缓存"
+                                >
+                                    🗑️
+                                </button>
+                            )}
                         </div>
                     </div>
                     <div className="space-y-3">
-                        <label className="block text-sm font-semibold text-gray-700">
-                            📤 输出文件夹
-                        </label>
-                        <div className="flex items-center space-x-3">
+                        <div className="flex items-center justify-between">
+                            <label className="block text-sm font-semibold text-gray-700">
+                                📤 输出文件夹
+                            </label>
+                            {outputFolder && (
+                                <span className="text-xs text-green-600 bg-green-50 px-2 py-1 rounded-full">
+                                    💾 已缓存
+                                </span>
+                            )}
+                        </div>
+                        <div className="flex items-center space-x-2">
                             <input
                                 type="text"
                                 value={outputFolder}
@@ -421,10 +561,19 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
                             />
                             <button
                                 onClick={selectOutputFolder}
-                                className="btn-primary px-6 py-3"
+                                className="btn-primary px-4 py-2 text-sm"
                             >
                                 选择
                             </button>
+                            {outputFolder && (
+                                <button
+                                    onClick={clearOutputFolder}
+                                    className="btn-secondary px-3 py-2 text-sm text-red-600 hover:bg-red-50"
+                                    title="清除缓存"
+                                >
+                                    🗑️
+                                </button>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -455,6 +604,17 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
                                 isNewStep={newStepIndex === index}
                             />
                         ))}
+                        
+                        {/* 在步骤列表下方也添加一个添加步骤按钮 */}
+                        <div className="flex justify-center pt-4">
+                            <button
+                                onClick={addStep}
+                                className="btn-primary bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 flex items-center space-x-2 px-6 py-3"
+                            >
+                                <span className="text-lg">+</span>
+                                <span>添加新步骤</span>
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -484,8 +644,8 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
                     </div>
                 </div>
 
-                {/* 开始处理按钮 */}
-                <div className="pt-6 border-t border-gray-200">
+                {/* 开始处理按钮和打开输出文件夹按钮 */}
+                <div className="pt-6 border-t border-gray-200 space-y-4">
                     <button
                         onClick={handleStartProcessing}
                         disabled={isProcessing || !ffmpegAvailable || !inputFolder || !outputFolder || workflowSteps.some(step => !step.type)}
@@ -504,6 +664,30 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
                             '🚀 开始处理工作流'
                         )}
                     </button>
+                    
+                    {/* 处理完成后显示打开输出文件夹按钮 */}
+                    {processingComplete && outputFolder && (
+                        <div className="bg-green-50 border border-green-200 rounded-xl p-4">
+                            <div className="flex items-center justify-between">
+                                <div className="flex items-center space-x-3">
+                                    <div className="w-8 h-8 bg-green-100 rounded-full flex items-center justify-center">
+                                        <span className="text-green-600 text-lg">✅</span>
+                                    </div>
+                                    <div>
+                                        <h4 className="text-sm font-semibold text-green-800">处理完成！</h4>
+                                        <p className="text-xs text-green-600">视频已保存到输出文件夹</p>
+                                    </div>
+                                </div>
+                                <button
+                                    onClick={openOutputFolder}
+                                    className="btn-primary bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 flex items-center space-x-2 px-4 py-2 text-sm"
+                                >
+                                    <span className="text-lg">📁</span>
+                                    <span>打开输出文件夹</span>
+                                </button>
+                            </div>
+                        </div>
+                    )}
                 </div>
             </div>
         </div>

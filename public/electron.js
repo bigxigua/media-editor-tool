@@ -699,26 +699,25 @@ class VideoProcessor {
 				let generatedFiles = [];
 
 				if (settings.splitType === 'quantity') {
-					// 按数量分割：使用多个FFmpeg命令分别截取
+					// 按数量分割：使用filter_complex方法避免黑屏问题
 					console.log('使用按数量分割模式');
 					
 					for (let i = 0; i < segmentCount; i++) {
 						const startTime = i * segmentDuration;
 						const segmentFile = path.join(dir, `${name}_${String(i).padStart(3, '0')}${ext}`);
 						
-						// 构建单个片段的FFmpeg参数
-						// 将-ss放在输入文件之前，避免黑屏问题
+						// 使用filter_complex进行精确裁剪
 						const args = [
-							'-ss', startTime.toString(),
 							'-i', inputPath,
-							'-t', segmentDuration.toString(),
+							'-filter_complex', `[0:v]trim=start=${startTime}:duration=${segmentDuration},setpts=PTS-STARTPTS[v];[0:a]atrim=start=${startTime}:duration=${segmentDuration},asetpts=PTS-STARTPTS[a]`,
+							'-map', '[v]',
+							'-map', '[a]',
 							'-c:v', 'libx264',
 							'-c:a', 'aac',
 							'-preset', 'medium',
 							'-crf', '23',
 							'-pix_fmt', 'yuv420p',
 							'-movflags', '+faststart',
-							'-avoid_negative_ts', 'make_zero', // 避免负时间戳
 							'-y',
 							segmentFile
 						];
@@ -783,100 +782,87 @@ class VideoProcessor {
 					}
 
 				} else {
-					// 按时长分割：使用segment模式
+					// 按时长分割：使用filter_complex方法确保精确时长
 					console.log('使用按时长分割模式');
 					
-					const args = [
-						'-i', inputPath,
-						'-f', 'segment',
-						'-segment_time', segmentDuration.toString(),
-						'-c:v', 'libx264',
-						'-c:a', 'aac',
-						'-preset', 'medium',
-						'-crf', '23',
-						'-pix_fmt', 'yuv420p',
-						'-movflags', '+faststart',
-						'-reset_timestamps', '1',
-						'-y',
-						outputPattern
-					];
+					for (let i = 0; i < segmentCount; i++) {
+						const startTime = i * segmentDuration;
+						const segmentFile = path.join(dir, `${name}_${String(i).padStart(3, '0')}${ext}`);
+						
+						// 使用filter_complex进行精确裁剪
+						const args = [
+							'-i', inputPath,
+							'-filter_complex', `[0:v]trim=start=${startTime}:duration=${segmentDuration},setpts=PTS-STARTPTS[v];[0:a]atrim=start=${startTime}:duration=${segmentDuration},asetpts=PTS-STARTPTS[a]`,
+							'-map', '[v]',
+							'-map', '[a]',
+							'-c:v', 'libx264',
+							'-c:a', 'aac',
+							'-preset', 'medium',
+							'-crf', '23',
+							'-pix_fmt', 'yuv420p',
+							'-movflags', '+faststart',
+							'-y',
+							segmentFile
+						];
 
-					console.log('FFmpeg分割命令:', 'ffmpeg', args.join(' '));
+						console.log(`处理第${i + 1}段: ffmpeg ${args.join(' ')}`);
 
-					const ffmpeg = spawn('ffmpeg', args);
-					let errorOutput = '';
-					let progressOutput = '';
+						// 等待当前片段处理完成
+						await new Promise((segmentResolve, segmentReject) => {
+							const ffmpeg = spawn('ffmpeg', args);
+							let errorOutput = '';
 
-					// 监听标准错误输出（FFmpeg的进度信息）
-					ffmpeg.stderr.on('data', (data) => {
-						const output = data.toString();
-						errorOutput += output;
-						progressOutput += output;
-
-						// 解析进度信息
-						const durationMatch = output.match(/Duration: (\d{2}):(\d{2}):(\d{2})\.(\d{2})/);
-						const timeMatch = output.match(/time=(\d{2}):(\d{2}):(\d{2})\.(\d{2})/);
-
-						if (durationMatch && timeMatch) {
-							const duration = this.parseTime(durationMatch);
-							const current = this.parseTime(timeMatch);
-							const progress = Math.min((current / duration) * 100, 100);
-							console.log(`分割处理进度: ${progress.toFixed(1)}%`);
-						}
-					});
-
-					ffmpeg.on('close', (code) => {
-						if (code === 0) {
-							// 检查生成的分割文件
-							for (let i = 0; i < segmentCount; i++) {
-								const segmentFile = path.join(dir, `${name}_${String(i).padStart(3, '0')}${ext}`);
-								if (fs.existsSync(segmentFile)) {
-									const stats = fs.statSync(segmentFile);
-									if (stats.size > 0) {
-										generatedFiles.push(segmentFile);
-									}
-								}
-							}
-
-							if (generatedFiles.length > 0) {
-								resolve({
-									success: true,
-									outputFile: generatedFiles[0],
-									outputFiles: generatedFiles,
-									message: `视频分割成功: 生成${generatedFiles.length}个文件 (每段${segmentDuration}秒)`
-								});
-							} else {
-								resolve({
-									success: false,
-									error: '未生成任何分割文件'
-								});
-							}
-						} else {
-							// 提取有用的错误信息
-							const errorLines = errorOutput.split('\n').filter(line =>
-								line.includes('Error') ||
-								line.includes('error') ||
-								line.includes('failed') ||
-								line.includes('Invalid')
-							);
-
-							const errorMsg = errorLines.length > 0
-								? errorLines.join('; ')
-								: `FFmpeg处理失败，退出码: ${code}`;
-
-							resolve({
-								success: false,
-								error: `视频分割失败: ${errorMsg}`
+							ffmpeg.stderr.on('data', (data) => {
+								errorOutput += data.toString();
 							});
-						}
-					});
 
-					ffmpeg.on('error', (error) => {
+							ffmpeg.on('close', (code) => {
+								if (code === 0) {
+									if (fs.existsSync(segmentFile)) {
+										const stats = fs.statSync(segmentFile);
+										if (stats.size > 0) {
+											generatedFiles.push(segmentFile);
+											console.log(`第${i + 1}段处理成功: ${segmentFile}`);
+											segmentResolve();
+										} else {
+											segmentReject(new Error(`第${i + 1}段文件为空`));
+										}
+									} else {
+										segmentReject(new Error(`第${i + 1}段文件未生成`));
+									}
+								} else {
+									const errorLines = errorOutput.split('\n').filter(line =>
+										line.includes('Error') ||
+										line.includes('error') ||
+										line.includes('failed')
+									);
+									const errorMsg = errorLines.length > 0
+										? errorLines.join('; ')
+										: `FFmpeg处理失败，退出码: ${code}`;
+									segmentReject(new Error(`第${i + 1}段处理失败: ${errorMsg}`));
+								}
+							});
+
+							ffmpeg.on('error', (error) => {
+								segmentReject(new Error(`启动FFmpeg失败: ${error.message}`));
+							});
+						});
+					}
+
+					// 所有片段处理完成
+					if (generatedFiles.length > 0) {
+						resolve({
+							success: true,
+							outputFile: generatedFiles[0],
+							outputFiles: generatedFiles,
+							message: `视频分割成功: 生成${generatedFiles.length}个文件 (每段${segmentDuration}秒)`
+						});
+					} else {
 						resolve({
 							success: false,
-							error: `启动FFmpeg失败: ${error.message}`
+							error: '未生成任何分割文件'
 						});
-					});
+					}
 				}
 
 			} catch (error) {
@@ -1119,6 +1105,73 @@ ipcMain.handle('process-video-file', async (event, inputPath, outputPath, proces
 		return await videoProcessor.processVideoFile(inputPath, outputPath, processType, settings);
 	} catch (error) {
 		console.error('处理视频文件失败:', error);
+		return {
+			success: false,
+			error: error.message
+		};
+	}
+});
+
+ipcMain.handle('open-folder', async (event, folderPath) => {
+	try {
+		const { shell } = require('electron');
+		await shell.openPath(folderPath);
+		return { success: true };
+	} catch (error) {
+		console.error('打开文件夹失败:', error);
+		return {
+			success: false,
+			error: error.message
+		};
+	}
+});
+
+ipcMain.handle('delete-file', async (event, filePath) => {
+	try {
+		if (fs.existsSync(filePath)) {
+			fs.unlinkSync(filePath);
+			console.log(`已删除文件: ${filePath}`);
+			return { success: true };
+		} else {
+			console.log(`文件不存在，无需删除: ${filePath}`);
+			return { success: true };
+		}
+	} catch (error) {
+		console.error('删除文件失败:', error);
+		return {
+			success: false,
+			error: error.message
+		};
+	}
+});
+
+ipcMain.handle('delete-folder', async (event, folderPath) => {
+	try {
+		if (fs.existsSync(folderPath)) {
+			// 递归删除文件夹及其内容
+			const deleteFolderRecursive = (path) => {
+				if (fs.existsSync(path)) {
+					fs.readdirSync(path).forEach((file) => {
+						const curPath = path + "/" + file;
+						if (fs.lstatSync(curPath).isDirectory()) {
+							deleteFolderRecursive(curPath);
+						} else {
+							fs.unlinkSync(curPath);
+						}
+					});
+					fs.rmdirSync(path);
+				}
+			};
+			
+			deleteFolderRecursive(folderPath);
+			console.log(`已删除文件夹: ${folderPath}`);
+			return { success: true };
+		} else {
+			console.log(`文件夹不存在，无需删除: ${folderPath}`);
+			return { success: true };
+		}
+	} catch (error) {
+		console.error('删除文件夹失败:', error);
 		return {
 			success: false,
 			error: error.message
