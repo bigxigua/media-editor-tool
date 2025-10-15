@@ -53,30 +53,21 @@ function checkPrerequisites() {
     log('✅ 前置条件检查完成', 'green');
 }
 
-function commitAndPushToGitLab() {
-    log('📝 提交更改到 GitLab...', 'cyan');
-
+function prepareForRelease() {
+    log('📝 准备发布文件...', 'cyan');
+    
     try {
-        // 添加所有更改
-        execSync('git add .', { stdio: 'inherit' });
-
-        // 提交更改
-        const commitMessage = `feat: 添加热更新功能和发布配置
-
-- 集成 electron-updater 自动更新功能
-- 添加 UpdateChecker 组件
-- 配置 GitHub Releases 发布
-- 添加发布脚本和文档
-- 优化调试控制台支持`;
-
-        execSync(`git commit -m "${commitMessage}"`, { stdio: 'inherit' });
-
-        // 推送到 GitLab
-        execSync('git push origin main', { stdio: 'inherit' });
-
-        log('✅ 代码已推送到 GitLab', 'green');
+        // 检查是否有未提交的更改
+        const status = execSync('git status --porcelain', { encoding: 'utf8' });
+        if (status.trim()) {
+            log('⚠️  警告: 有未提交的更改', 'yellow');
+            log('建议先提交所有更改到 GitLab，然后再发布', 'yellow');
+            log('或者使用 git stash 暂存更改', 'yellow');
+        }
+        
+        log('✅ 发布准备完成', 'green');
     } catch (error) {
-        log('❌ 错误: 推送到 GitLab 失败', 'red');
+        log('❌ 错误: 发布准备失败', 'red');
         log(error.message, 'red');
         process.exit(1);
     }
@@ -178,7 +169,8 @@ function createReleaseNotes(version) {
 ---
 **开发仓库**: GitLab (内部开发)  
 **发布仓库**: GitHub (公开发布)  
-**自动更新**: GitHub Releases
+**自动更新**: GitHub Releases  
+**发布流程**: 仅发布到 GitHub，不自动提交到 GitLab
 `;
 
     const releaseNotesPath = path.join(__dirname, '..', 'RELEASE_NOTES.md');
@@ -188,41 +180,41 @@ function createReleaseNotes(version) {
 }
 
 function main() {
-    log('🚀 开始发布流程 (GitLab → GitHub)...', 'bright');
-
+    log('🚀 开始发布流程 (GitHub Releases)...', 'bright');
+    
     const args = process.argv.slice(2);
     const versionType = args[0] || 'patch';
-
+    
     if (!['patch', 'minor', 'major'].includes(versionType)) {
         log('❌ 错误: 版本类型必须是 patch, minor 或 major', 'red');
         process.exit(1);
     }
-
+    
     try {
         // 1. 检查前置条件
         checkPrerequisites();
-
-        // 2. 提交并推送到 GitLab
-        commitAndPushToGitLab();
-
+        
+        // 2. 准备发布文件
+        prepareForRelease();
+        
         // 3. 更新版本号
         const newVersion = updateVersion(versionType);
-
+        
         // 4. 创建发布说明
         createReleaseNotes(newVersion);
-
+        
         // 5. 推送到 GitHub
         pushToGitHub(newVersion);
-
+        
         // 6. 构建并发布
         buildAndPublish();
-
+        
         // 7. 完成
         log('🎉 发布流程完成!', 'green');
         log(`📱 新版本 ${newVersion} 已发布到 GitHub Releases`, 'green');
         log('🔗 请访问 GitHub Releases 页面查看发布结果', 'blue');
-        log('📋 开发代码已同步到 GitLab', 'blue');
-
+        log('💡 提示: 请记得将更改提交到 GitLab 开发仓库', 'yellow');
+        
     } catch (error) {
         log('❌ 发布流程失败', 'red');
         log(error.message, 'red');
