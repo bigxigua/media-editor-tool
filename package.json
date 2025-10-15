@@ -1,6 +1,6 @@
 {
 	"name": "media-editor-tool",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"description": "媒体编辑工具 - Electron应用",
 	"main": "public/electron.js",
 	"homepage": "./",
