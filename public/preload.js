@@ -57,5 +57,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   
   // 退出应用
-  quit: () => ipcRenderer.invoke('quit-app')
+  quit: () => ipcRenderer.invoke('quit-app'),
+  
+  // 开发者工具控制
+  openDevTools: () => ipcRenderer.invoke('open-dev-tools'),
+  closeDevTools: () => ipcRenderer.invoke('close-dev-tools'),
+  toggleDevTools: () => ipcRenderer.invoke('toggle-dev-tools')
 });

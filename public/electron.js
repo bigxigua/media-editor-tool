@@ -1112,7 +1112,10 @@ function createWindow() {
 			nodeIntegration: false,
 			contextIsolation: true,
 			enableRemoteModule: false,
-			preload: path.join(__dirname, 'preload.js')
+			preload: path.join(__dirname, 'preload.js'),
+			// 确保在生产环境中也能使用开发者工具
+			devTools: true,
+			webSecurity: true
 		},
 		icon: path.join(__dirname, 'icon.png'), // 可选：应用图标
 		titleBarStyle: 'default',
@@ -1140,6 +1143,114 @@ function createWindow() {
 	if (isDev) {
 		mainWindow.webContents.openDevTools();
 	}
+
+	// 添加快捷键支持调试控制台
+	const { globalShortcut } = require('electron');
+	
+	// 注册全局快捷键的函数
+	const registerDebugShortcuts = () => {
+		try {
+			// F12 打开/关闭开发者工具
+			globalShortcut.register('F12', () => {
+				if (mainWindow && mainWindow.webContents) {
+					if (mainWindow.webContents.isDevToolsOpened()) {
+						mainWindow.webContents.closeDevTools();
+					} else {
+						mainWindow.webContents.openDevTools();
+					}
+				}
+			});
+
+			// Ctrl+Shift+I 打开开发者工具
+			globalShortcut.register('CommandOrControl+Shift+I', () => {
+				if (mainWindow && mainWindow.webContents) {
+					mainWindow.webContents.openDevTools();
+				}
+			});
+
+			// Ctrl+Shift+J 打开控制台
+			globalShortcut.register('CommandOrControl+Shift+J', () => {
+				if (mainWindow && mainWindow.webContents) {
+					mainWindow.webContents.openDevTools();
+				}
+			});
+
+			console.log('调试快捷键已注册: F12, Ctrl+Shift+I, Ctrl+Shift+J');
+		} catch (error) {
+			console.error('注册调试快捷键失败:', error);
+		}
+	};
+
+	// 在窗口创建后注册快捷键
+	mainWindow.once('ready-to-show', () => {
+		registerDebugShortcuts();
+	});
+
+	// 添加窗口级别的快捷键支持
+	mainWindow.webContents.on('before-input-event', (event, input) => {
+		// F12 快捷键
+		if (input.key === 'F12') {
+			event.preventDefault();
+			if (mainWindow.webContents.isDevToolsOpened()) {
+				mainWindow.webContents.closeDevTools();
+			} else {
+				mainWindow.webContents.openDevTools();
+			}
+		}
+		
+		// Ctrl+Shift+I 快捷键
+		if (input.control && input.shift && input.key.toLowerCase() === 'i') {
+			event.preventDefault();
+			mainWindow.webContents.openDevTools();
+		}
+		
+		// Ctrl+Shift+J 快捷键
+		if (input.control && input.shift && input.key.toLowerCase() === 'j') {
+			event.preventDefault();
+			mainWindow.webContents.openDevTools();
+		}
+	});
+
+	// 应用退出时注销快捷键
+	app.on('will-quit', () => {
+		globalShortcut.unregisterAll();
+	});
+
+	// 添加右键菜单支持调试
+	const { Menu, MenuItem } = require('electron');
+	
+	// 创建右键菜单
+	const contextMenu = new Menu();
+	contextMenu.append(new MenuItem({
+		label: '打开开发者工具',
+		accelerator: 'F12',
+		click: () => {
+			if (mainWindow.webContents.isDevToolsOpened()) {
+				mainWindow.webContents.closeDevTools();
+			} else {
+				mainWindow.webContents.openDevTools();
+			}
+		}
+	}));
+	contextMenu.append(new MenuItem({
+		label: '重新加载页面',
+		accelerator: 'CmdOrCtrl+R',
+		click: () => {
+			mainWindow.webContents.reload();
+		}
+	}));
+	contextMenu.append(new MenuItem({
+		label: '强制重新加载',
+		accelerator: 'CmdOrCtrl+Shift+R',
+		click: () => {
+			mainWindow.webContents.reloadIgnoringCache();
+		}
+	}));
+
+	// 监听右键菜单事件
+	mainWindow.webContents.on('context-menu', (event, params) => {
+		contextMenu.popup();
+	});
 }
 
 // 当 Electron 完成初始化并准备创建浏览器窗口时调用此方法
@@ -1217,6 +1328,34 @@ const menu = Menu.buildFromTemplate(template);
 Menu.setApplicationMenu(menu);
 
 // IPC通信处理
+ipcMain.handle('open-dev-tools', () => {
+	if (mainWindow && mainWindow.webContents) {
+		mainWindow.webContents.openDevTools();
+		return { success: true };
+	}
+	return { success: false, error: '主窗口未找到' };
+});
+
+ipcMain.handle('close-dev-tools', () => {
+	if (mainWindow && mainWindow.webContents) {
+		mainWindow.webContents.closeDevTools();
+		return { success: true };
+	}
+	return { success: false, error: '主窗口未找到' };
+});
+
+ipcMain.handle('toggle-dev-tools', () => {
+	if (mainWindow && mainWindow.webContents) {
+		if (mainWindow.webContents.isDevToolsOpened()) {
+			mainWindow.webContents.closeDevTools();
+		} else {
+			mainWindow.webContents.openDevTools();
+		}
+		return { success: true };
+	}
+	return { success: false, error: '主窗口未找到' };
+});
+
 ipcMain.handle('check-ffmpeg', async () => {
 	// 如果已经检测过，直接返回缓存的结果
 	if (videoProcessor.ffmpegCommand) {

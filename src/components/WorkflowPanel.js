@@ -545,8 +545,23 @@ const WorkflowPanel = ({ onProcessingStart, onProcessingProgress, onProcessingCo
         <div className="card fade-in">
             {/* 头部 */}
             <div className="bg-gradient-to-r from-blue-600 to-indigo-600 px-8 py-6 -m-6 mb-6 rounded-t-xl">
-                <h2 className="text-3xl font-bold text-white mb-3">视频处理工作流</h2>
-                <p className="text-blue-100 text-lg">创建自定义的视频处理任务流程，每一步的输出将作为下一步的输入</p>
+                <div className="flex justify-between items-start">
+                    <div>
+                        <h2 className="text-3xl font-bold text-white mb-3">视频处理工作流</h2>
+                        <p className="text-blue-100 text-lg">创建自定义的视频处理任务流程，每一步的输出将作为下一步的输入</p>
+                    </div>
+                    <button
+                        onClick={() => {
+                            if (window.electronAPI && window.electronAPI.toggleDevTools) {
+                                window.electronAPI.toggleDevTools();
+                            }
+                        }}
+                        className="px-4 py-2 text-sm bg-purple-500 text-white rounded-lg hover:bg-purple-600 transition-colors shadow-lg"
+                        title="F12 或 Ctrl+Shift+I 打开调试控制台"
+                    >
+                        🐛 调试控制台
+                    </button>
+                </div>
             </div>
 
             <div className="space-y-8">
