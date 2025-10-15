@@ -1,4 +1,5 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain } = require('electron');
+const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -7,6 +8,58 @@ const fs = require('fs');
 const isDev = process.env.NODE_ENV === 'development' ||
 	process.env.ELECTRON_IS_DEV === '1' ||
 	!app.isPackaged;
+
+// 配置自动更新器
+autoUpdater.checkForUpdatesAndNotify();
+autoUpdater.autoDownload = false; // 不自动下载，让用户选择
+autoUpdater.autoInstallOnAppQuit = true; // 应用退出时自动安装更新
+
+// 自动更新事件监听器
+autoUpdater.on('checking-for-update', () => {
+	console.log('正在检查更新...');
+	if (mainWindow) {
+		mainWindow.webContents.send('update-checking');
+	}
+});
+
+autoUpdater.on('update-available', (info) => {
+	console.log('发现新版本:', info.version);
+	if (mainWindow) {
+		mainWindow.webContents.send('update-available', info);
+	}
+});
+
+autoUpdater.on('update-not-available', (info) => {
+	console.log('当前已是最新版本');
+	if (mainWindow) {
+		mainWindow.webContents.send('update-not-available', info);
+	}
+});
+
+autoUpdater.on('error', (err) => {
+	console.error('更新检查失败:', err);
+	if (mainWindow) {
+		mainWindow.webContents.send('update-error', err.message);
+	}
+});
+
+autoUpdater.on('download-progress', (progressObj) => {
+	let log_message = "下载速度: " + progressObj.bytesPerSecond;
+	log_message = log_message + ' - 已下载 ' + progressObj.percent + '%';
+	log_message = log_message + ' (' + progressObj.transferred + "/" + progressObj.total + ')';
+	console.log(log_message);
+	
+	if (mainWindow) {
+		mainWindow.webContents.send('update-download-progress', progressObj);
+	}
+});
+
+autoUpdater.on('update-downloaded', (info) => {
+	console.log('更新下载完成');
+	if (mainWindow) {
+		mainWindow.webContents.send('update-downloaded', info);
+	}
+});
 
 // 错误处理
 process.on('uncaughtException', (error) => {
@@ -1354,6 +1407,34 @@ ipcMain.handle('toggle-dev-tools', () => {
 		return { success: true };
 	}
 	return { success: false, error: '主窗口未找到' };
+});
+
+// 自动更新相关的 IPC 处理器
+ipcMain.handle('check-for-updates', async () => {
+	try {
+		const result = await autoUpdater.checkForUpdates();
+		return { success: true, result };
+	} catch (error) {
+		return { success: false, error: error.message };
+	}
+});
+
+ipcMain.handle('download-update', async () => {
+	try {
+		await autoUpdater.downloadUpdate();
+		return { success: true };
+	} catch (error) {
+		return { success: false, error: error.message };
+	}
+});
+
+ipcMain.handle('install-update', () => {
+	try {
+		autoUpdater.quitAndInstall();
+		return { success: true };
+	} catch (error) {
+		return { success: false, error: error.message };
+	}
 });
 
 ipcMain.handle('check-ffmpeg', async () => {

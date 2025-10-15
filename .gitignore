@@ -89,6 +89,13 @@ mac/
 mac-arm64/
 linux-unpacked/
 
+# Release specific
+dist-optimized/
+dist-minimal/
+dist-update/
+dist-mac-optimized/
+RELEASE_NOTES.md
+
 # Icon generation
 assets/icon_env/
 assets/*.png

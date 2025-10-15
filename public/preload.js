@@ -62,5 +62,30 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // 开发者工具控制
   openDevTools: () => ipcRenderer.invoke('open-dev-tools'),
   closeDevTools: () => ipcRenderer.invoke('close-dev-tools'),
-  toggleDevTools: () => ipcRenderer.invoke('toggle-dev-tools')
+  toggleDevTools: () => ipcRenderer.invoke('toggle-dev-tools'),
+  
+  // 自动更新控制
+  checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
+  downloadUpdate: () => ipcRenderer.invoke('download-update'),
+  installUpdate: () => ipcRenderer.invoke('install-update'),
+  
+  // 监听更新事件
+  onUpdateChecking: (callback) => {
+    ipcRenderer.on('update-checking', callback);
+  },
+  onUpdateAvailable: (callback) => {
+    ipcRenderer.on('update-available', (event, info) => callback(info));
+  },
+  onUpdateNotAvailable: (callback) => {
+    ipcRenderer.on('update-not-available', (event, info) => callback(info));
+  },
+  onUpdateError: (callback) => {
+    ipcRenderer.on('update-error', (event, error) => callback(error));
+  },
+  onUpdateDownloadProgress: (callback) => {
+    ipcRenderer.on('update-download-progress', (event, progress) => callback(progress));
+  },
+  onUpdateDownloaded: (callback) => {
+    ipcRenderer.on('update-downloaded', (event, info) => callback(info));
+  }
 });

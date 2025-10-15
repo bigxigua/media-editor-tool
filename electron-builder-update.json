@@ -1,0 +1,64 @@
+{
+    "appId": "com.example.media-editor-tool",
+    "productName": "媒体编辑工具",
+    "directories": {
+        "output": "dist-update",
+        "buildResources": "build"
+    },
+    "electronDownload": {
+        "cache": "./electron-cache"
+    },
+    "files": [
+        "build/**/*",
+        "public/electron.js",
+        "node_modules/**/*",
+        "!node_modules/**/*.{iml,o,hprof,orig,pyc,pyo,rbc,swp,csproj,sln,xproj}",
+        "!.editorconfig",
+        "!**/._*",
+        "!**/.DS_Store",
+        "!**/Thumbs.db"
+    ],
+    "compression": "maximum",
+    "publish": {
+        "provider": "github",
+        "owner": "bigxigua",
+        "repo": "media-editor-tool"
+    },
+    "win": {
+        "target": [
+            {
+                "target": "nsis",
+                "arch": [
+                    "x64"
+                ]
+            },
+            {
+                "target": "portable",
+                "arch": [
+                    "x64"
+                ]
+            }
+        ],
+        "icon": "assets/icon.ico",
+        "compression": "maximum"
+    },
+    "nsis": {
+        "oneClick": false,
+        "allowToChangeInstallationDirectory": true,
+        "installerIcon": "assets/icon.ico",
+        "uninstallerIcon": "assets/icon.ico",
+        "installerHeaderIcon": "assets/icon.ico",
+        "createDesktopShortcut": true,
+        "createStartMenuShortcut": true,
+        "shortcutName": "媒体编辑工具"
+    },
+    "extraResources": [
+        {
+            "from": "assets/icon.ico",
+            "to": "icon.ico"
+        }
+    ],
+    "asarUnpack": [
+        "node_modules/ffmpeg-static/**/*"
+    ]
+}
